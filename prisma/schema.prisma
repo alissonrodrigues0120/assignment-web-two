@@ -1,0 +1,579 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["views"] // Habilita suporte a Views no Prisma
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =====================================================================
+// ENUMS (Substituem as constraints CHECK do SQL)
+// =====================================================================
+
+enum PerfilAcesso {
+  recepcao
+  tecnico
+  coordenacao
+  admin
+}
+
+enum IdentidadeGenero {
+  mulher_cis
+  mulher_trans
+  homem_cis
+  homem_trans
+  outro
+}
+
+enum EtniaCor {
+  branca
+  preta
+  parda
+  amarela
+  indigena
+  nao_informada
+}
+
+enum EscolaridadeNivel {
+  IEF1
+  IEF2
+  IEM
+  IES
+}
+
+enum EscolaridadeSituacao {
+  completo
+  incompleto
+  cursando
+}
+
+enum EstadoCivil {
+  casado
+  solteiro
+  uniao_consensual
+  viuvo
+  separado_divorciado
+}
+
+enum TipoOutraRenda {
+  LOAS
+  BOLSA_FAMILIA
+  PENSAO
+  OUTROS
+}
+
+enum EstadoPaciente {
+  estavel
+  atencao
+  crise
+}
+
+enum StatusTratamento {
+  em_acompanhamento
+  alta
+  abandono
+  transferido
+}
+
+enum StatusAgendamento {
+  agendado
+  confirmado
+  realizado
+  faltou
+  remarcado
+  cancelado
+}
+
+enum CanalContato {
+  ligacao
+  whatsapp
+  agente_saude
+  presencial
+}
+
+enum OrigemRetirada {
+  CAF
+  MANUAL
+}
+
+enum SistemaIntegracao {
+  PREFEITURA
+  CAF
+  ESUS
+  OUTRO
+}
+
+enum DirecaoIntegracao {
+  envio
+  recebe
+}
+
+enum AcaoProntuario {
+  visualizou
+  criou
+  editou
+  exportou
+}
+
+// =====================================================================
+// 1. EQUIPE
+// =====================================================================
+
+model FuncaoProfissional {
+  id            Int            @id @default(autoincrement()) @db.SmallInt
+  nome          String         @unique @db.VarChar(60)
+  atende        Boolean        @default(true)
+  profissionais Profissional[]
+
+  @@map("funcao_profissional")
+}
+
+model Profissional {
+  id                BigInt       @id @default(autoincrement())
+  funcaoId          Int          @map("funcao_id") @db.SmallInt
+  nome              String       @db.VarChar(150)
+  registroConselho  String?      @map("registro_conselho") @db.VarChar(30)
+  cns               String?      @db.Char(15)
+  email             String?      @unique @db.VarChar(150)
+  perfilAcesso      PerfilAcesso @default(tecnico) @map("perfil_acesso")
+  ativo             Boolean      @default(true)
+  senhaHash         String?      @map("senha_hash") @db.VarChar(255)
+  ultimoAcessoEm    DateTime?    @map("ultimo_acesso_em") @db.Timestamptz()
+  criadoEm          DateTime     @default(now()) @map("criado_em") @db.Timestamptz()
+
+  funcao            FuncaoProfissional          @relation(fields: [funcaoId], references: [id])
+  admissoes         Admissao[]
+  crisesRegistradas HistoricoCrise[]
+  famRegistrados    HistoricoFamiliar[]
+  situacoesAval     PacienteSituacao[]
+  statusTratamentos PacienteStatusTratamento[]
+  ptsEquipes        PtsEquipe[]
+  ptsAtualizacoes   PtsAtualizacao[]
+  disponibilidades  DisponibilidadeProfissional[]
+  agendamentos      Agendamento[]               @relation("ProfissionalAgendamento")
+  agendamentosCriados Agendamento[]             @relation("CriadorAgendamento")
+  atendimentos      Atendimento[]
+  prescricoes       PacienteMedicamento[]
+  logsAcesso        LogAcessoProntuario[]
+
+  @@map("profissional")
+}
+
+// =====================================================================
+// 2. PACIENTE (RF01)
+// =====================================================================
+
+model Paciente {
+  id                    BigInt                @id @default(autoincrement())
+  numeroProntuario      String                @unique @map("numero_prontuario") @db.VarChar(20)
+  cns                   String?               @unique @db.Char(15)
+  cpf                   String?               @unique @db.Char(11)
+  nome                  String                @db.VarChar(150)
+  nomeSocial            String?               @map("nome_social") @db.VarChar(150)
+  dataNascimento        DateTime?             @map("data_nascimento") @db.Date
+  filiacao              String?               @db.VarChar(300)
+  identidadeGenero      IdentidadeGenero?     @map("identidade_genero")
+  etniaCor              EtniaCor?             @map("etnia_cor")
+  
+  // Endereço
+  endereco              String?               @db.VarChar(200)
+  bairro                String?               @db.VarChar(80)
+  cidade                String?               @default("Quixadá") @db.VarChar(80)
+  uf                    String?               @default("CE") @db.Char(2)
+  telefone              String?               @db.VarChar(20)
+  
+  // Escolaridade
+  escolaridadeNivel     EscolaridadeNivel?    @map("escolaridade_nivel")
+  escolaridadeSituacao  EscolaridadeSituacao? @map("escolaridade_situacao")
+  
+  // Família
+  estadoCivil           EstadoCivil?          @map("estado_civil")
+  conjuge               String?               @db.VarChar(150)
+  temFilhos             Boolean?              @map("tem_filhos")
+  qtdFilhos             Int?                  @map("qtd_filhos") @db.SmallInt
+  gestacoes             Int?                  @db.SmallInt
+  partos                Int?                  @db.SmallInt
+  abortos               Int?                  @db.SmallInt
+  
+  // Socioeconômico
+  profissao             String?               @db.VarChar(100)
+  situacaoOcupacional   String?               @map("situacao_ocupacional") @db.VarChar(100)
+  rendaFamiliar         Decimal?              @map("renda_familiar") @db.Decimal(10, 2)
+  resideCom             String?               @map("reside_com") @db.VarChar(200)
+  
+  // Integração e Controle
+  idExternoPrefeitura   String?               @map("id_externo_prefeitura") @db.VarChar(50)
+  criadoEm              DateTime              @default(now()) @map("criado_em") @db.Timestamptz()
+  atualizadoEm          DateTime              @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz()
+
+  responsaveis          PacienteResponsavel[]
+  outrasRendas          PacienteOutraRenda[]
+  admissoes             Admissao[]
+  historicoCrises       HistoricoCrise[]
+  historicoFamiliar     HistoricoFamiliar[]
+  situacoes             PacienteSituacao[]
+  statusTratamentos     PacienteStatusTratamento[]
+  pts                   Pts[]
+  agendamentos          Agendamento[]
+  atendimentos          Atendimento[]
+  medicamentos          PacienteMedicamento[]
+  logsAcesso            LogAcessoProntuario[]
+
+  @@map("paciente")
+}
+
+model PacienteResponsavel {
+  id         BigInt   @id @default(autoincrement())
+  pacienteId BigInt   @map("paciente_id")
+  nome       String   @db.VarChar(150)
+  parentesco String?  @db.VarChar(50)
+  telefone   String?  @db.VarChar(20)
+  principal  Boolean  @default(false)
+
+  paciente   Paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+
+  @@map("paciente_responsavel")
+}
+
+model PacienteOutraRenda {
+  id         BigInt         @id @default(autoincrement())
+  pacienteId BigInt         @map("paciente_id")
+  tipo       TipoOutraRenda
+  descricao  String?        @db.VarChar(100)
+
+  paciente   Paciente       @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+
+  @@map("paciente_outra_renda")
+}
+
+// =====================================================================
+// 3. ADMISSÃO / ENCAMINHAMENTO (RF01, RF02)
+// =====================================================================
+
+model OrigemEncaminhamento {
+  id             Int        @id @default(autoincrement()) @db.SmallInt
+  nome           String     @unique @db.VarChar(60)
+  exigeDocumento Boolean    @default(false) @map("exige_documento")
+  admissoes      Admissao[]
+
+  @@map("origem_encaminhamento")
+}
+
+model Admissao {
+  id                BigInt   @id @default(autoincrement())
+  pacienteId        BigInt   @map("paciente_id")
+  dataAdmissao      DateTime @default(now()) @map("data_admissao") @db.Date
+  origemId          Int      @map("origem_id") @db.SmallInt
+  encaminhamentoDoc String?  @map("encaminhamento_doc") @db.VarChar(255)
+  queixaPrincipal   String?  @map("queixa_principal") @db.Text
+  diagnostico       String?  @db.Text
+  comorbidades      String?  @db.Text
+  observacoes       String?  @db.Text
+  profissionalId    BigInt?  @map("profissional_id")
+  elegivel          Boolean?
+  motivoInelegivel  String?  @map("motivo_inelegivel") @db.Text
+  criadoEm          DateTime @default(now()) @map("criado_em") @db.Timestamptz()
+
+  paciente          Paciente             @relation(fields: [pacienteId], references: [id])
+  origem            OrigemEncaminhamento @relation(fields: [origemId], references: [id])
+  profissional      Profissional?        @relation(fields: [profissionalId], references: [id])
+
+  @@index([pacienteId], map: "idx_admissao_paciente")
+  @@map("admissao")
+}
+
+model HistoricoCrise {
+  id              BigInt        @id @default(autoincrement())
+  pacienteId      BigInt        @map("paciente_id")
+  dataCrise       DateTime?     @map("data_crise") @db.Date
+  descricao       String        @db.Text
+  houveInternacao Boolean?      @map("houve_internacao")
+  registradoPor   BigInt?       @map("registrado_por")
+  criadoEm        DateTime      @default(now()) @map("criado_em") @db.Timestamptz()
+
+  paciente        Paciente      @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  profissional    Profissional? @relation(fields: [registradoPor], references: [id])
+
+  @@map("historico_crise")
+}
+
+model HistoricoFamiliar {
+  id            BigInt        @id @default(autoincrement())
+  pacienteId    BigInt        @map("paciente_id")
+  parentesco    String?       @db.VarChar(50)
+  descricao     String        @db.Text
+  registradoPor BigInt?       @map("registrado_por")
+  criadoEm      DateTime      @default(now()) @map("criado_em") @db.Timestamptz()
+
+  paciente      Paciente      @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  profissional  Profissional? @relation(fields: [registradoPor], references: [id])
+
+  @@map("historico_familiar")
+}
+
+// =====================================================================
+// 4. SITUAÇÃO DO PACIENTE (RF07)
+// =====================================================================
+
+model PacienteSituacao {
+  id                BigInt         @id @default(autoincrement())
+  pacienteId        BigInt         @map("paciente_id")
+  estado            EstadoPaciente
+  dataAvaliacao     DateTime       @default(now()) @map("data_avaliacao") @db.Timestamptz()
+  profissionalId    BigInt         @map("profissional_id")
+  justificativa     String?        @db.Text
+  retornoSugeridoEm DateTime?      @map("retorno_sugerido_em") @db.Date
+
+  paciente          Paciente       @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  profissional      Profissional   @relation(fields: [profissionalId], references: [id])
+
+  @@index([pacienteId, dataAvaliacao(sort: Desc)], map: "idx_situacao_paciente")
+  @@map("paciente_situacao")
+}
+
+model PacienteStatusTratamento {
+  id             BigInt           @id @default(autoincrement())
+  pacienteId     BigInt           @map("paciente_id")
+  status         StatusTratamento
+  dataInicio     DateTime         @default(now()) @map("data_inicio") @db.Date
+  observacao     String?          @db.Text
+  profissionalId BigInt?          @map("profissional_id")
+
+  paciente       Paciente         @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  profissional   Profissional?    @relation(fields: [profissionalId], references: [id])
+
+  @@map("paciente_status_tratamento")
+}
+
+// =====================================================================
+// 5. PROJETO TERAPÊUTICO SINGULAR - PTS
+// =====================================================================
+
+model Pts {
+  id          BigInt           @id @default(autoincrement())
+  pacienteId  BigInt           @map("paciente_id")
+  dataInicio  DateTime         @default(now()) @map("data_inicio") @db.Date
+  objetivos   String?          @db.Text
+  ativo       Boolean          @default(true)
+  criadoEm    DateTime         @default(now()) @map("criado_em") @db.Timestamptz()
+
+  paciente    Paciente         @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  equipe      PtsEquipe[]
+  atualizacoes PtsAtualizacao[]
+
+  @@map("pts")
+}
+
+model PtsEquipe {
+  ptsId          BigInt       @map("pts_id")
+  profissionalId BigInt       @map("profissional_id")
+
+  pts            Pts          @relation(fields: [ptsId], references: [id], onDelete: Cascade)
+  profissional   Profissional @relation(fields: [profissionalId], references: [id])
+
+  @@id([ptsId, profissionalId])
+  @@map("pts_equipe")
+}
+
+model PtsAtualizacao {
+  id             BigInt       @id @default(autoincrement())
+  ptsId          BigInt       @map("pts_id")
+  profissionalId BigInt       @map("profissional_id")
+  dataRegistro   DateTime     @default(now()) @map("data_registro") @db.Timestamptz()
+  descricao      String       @db.Text
+
+  pts            Pts          @relation(fields: [ptsId], references: [id], onDelete: Cascade)
+  profissional   Profissional @relation(fields: [profissionalId], references: [id])
+
+  @@map("pts_atualizacao")
+}
+
+// =====================================================================
+// 6. AGENDA (RF03, RF04)
+// =====================================================================
+
+model TipoAtendimento {
+  id           Int           @id @default(autoincrement()) @db.SmallInt
+  nome         String        @unique @db.VarChar(60)
+  duracaoMin   Int           @default(30) @map("duracao_min") @db.SmallInt
+  agendamentos Agendamento[]
+  atendimentos Atendimento[]
+
+  @@map("tipo_atendimento")
+}
+
+model DisponibilidadeProfissional {
+  id             BigInt       @id @default(autoincrement())
+  profissionalId BigInt       @map("profissional_id")
+  diaSemana      Int          @map("dia_semana") @db.SmallInt
+  horaInicio     DateTime     @map("hora_inicio") @db.Time()
+  horaFim        DateTime     @map("hora_fim") @db.Time()
+
+  profissional   Profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+
+  @@map("disponibilidade_profissional")
+}
+
+model Agendamento {
+  id             BigInt            @id @default(autoincrement())
+  pacienteId     BigInt            @map("paciente_id")
+  profissionalId BigInt            @map("profissional_id")
+  tipoId         Int               @map("tipo_id") @db.SmallInt
+  dataHora       DateTime          @map("data_hora") @db.Timestamptz()
+  status         StatusAgendamento @default(agendado)
+  remarcadoDeId  BigInt?           @map("remarcado_de_id")
+  motivoFalta    String?           @map("motivo_falta") @db.Text
+  contatadoEm    DateTime?         @map("contatado_em") @db.Timestamptz()
+  canalContato   CanalContato?     @map("canal_contato")
+  criadoPor      BigInt?           @map("criado_por")
+  criadoEm       DateTime          @default(now()) @map("criado_em") @db.Timestamptz()
+
+  paciente       Paciente          @relation(fields: [pacienteId], references: [id])
+  profissional   Profissional      @relation("ProfissionalAgendamento", fields: [profissionalId], references: [id])
+  tipo           TipoAtendimento   @relation(fields: [tipoId], references: [id])
+  criador        Profissional?     @relation("CriadorAgendamento", fields: [criadoPor], references: [id])
+  
+  // Auto-relacionamento para remarcações
+  remarcadoDe    Agendamento?      @relation("Remarcacao", fields: [remarcadoDeId], references: [id])
+  remarcacoes    Agendamento[]     @relation("Remarcacao")
+  
+  atendimento    Atendimento?
+
+  @@index([pacienteId, dataHora(sort: Desc)], map: "idx_agendamento_paciente")
+  @@map("agendamento")
+}
+
+// =====================================================================
+// 7. ATENDIMENTO / EVOLUÇÃO (RF02)
+// =====================================================================
+
+model Atendimento {
+  id             BigInt          @id @default(autoincrement())
+  agendamentoId  BigInt?         @unique @map("agendamento_id")
+  pacienteId     BigInt          @map("paciente_id")
+  profissionalId BigInt          @map("profissional_id")
+  tipoId         Int             @map("tipo_id") @db.SmallInt
+  dataHora       DateTime        @default(now()) @map("data_hora") @db.Timestamptz()
+  evolucao       String          @db.Text
+  criadoEm       DateTime        @default(now()) @map("criado_em") @db.Timestamptz()
+
+  agendamento    Agendamento?    @relation(fields: [agendamentoId], references: [id])
+  paciente       Paciente        @relation(fields: [pacienteId], references: [id])
+  profissional   Profissional    @relation(fields: [profissionalId], references: [id])
+  tipo           TipoAtendimento @relation(fields: [tipoId], references: [id])
+
+  @@index([pacienteId, dataHora(sort: Desc)], map: "idx_atendimento_paciente")
+  @@map("atendimento")
+}
+
+// =====================================================================
+// 8. MEDICAMENTOS E CAF (RF06)
+// =====================================================================
+
+model Medicamento {
+  id           BigInt                @id @default(autoincrement())
+  nome         String                @db.VarChar(150)
+  concentracao String?               @db.VarChar(50)
+  forma        String?               @db.VarChar(50)
+  codigoCaf    String?               @unique @map("codigo_caf") @db.VarChar(50)
+  pacientes    PacienteMedicamento[]
+
+  @@unique([nome, concentracao, forma])
+  @@map("medicamento")
+}
+
+model PacienteMedicamento {
+  id            BigInt                @id @default(autoincrement())
+  pacienteId    BigInt                @map("paciente_id")
+  medicamentoId BigInt                @map("medicamento_id")
+  posologia     String?               @db.VarChar(200)
+  prescritorId  BigInt?               @map("prescritor_id")
+  dataInicio    DateTime?             @map("data_inicio") @db.Date
+  dataFim       DateTime?             @map("data_fim") @db.Date
+  ativo         Boolean               @default(true)
+
+  paciente      Paciente              @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  medicamento   Medicamento           @relation(fields: [medicamentoId], references: [id])
+  prescritor    Profissional?         @relation(fields: [prescritorId], references: [id])
+  retiradas     RetiradaMedicamento[]
+
+  @@map("paciente_medicamento")
+}
+
+model RetiradaMedicamento {
+  id                    BigInt              @id @default(autoincrement())
+  pacienteMedicamentoId BigInt              @map("paciente_medicamento_id")
+  dataRetirada          DateTime            @map("data_retirada") @db.Date
+  quantidade            Decimal?            @db.Decimal(10, 2)
+  origem                OrigemRetirada      @default(CAF)
+  sincronizadoEm        DateTime?           @map("sincronizado_em") @db.Timestamptz()
+
+  pacienteMedicamento   PacienteMedicamento @relation(fields: [pacienteMedicamentoId], references: [id], onDelete: Cascade)
+
+  @@map("retirada_medicamento")
+}
+
+// =====================================================================
+// 9. INTEGRAÇÃO, SEGURANÇA E AUDITORIA (RF05, RNF01)
+// =====================================================================
+
+model LogIntegracao {
+  id         BigInt            @id @default(autoincrement())
+  sistema    SistemaIntegracao
+  direcao    DirecaoIntegracao
+  entidade   String?           @db.VarChar(50)
+  entidadeId BigInt?           @map("entidade_id")
+  sucesso    Boolean
+  mensagem   String?           @db.Text
+  criadoEm   DateTime          @default(now()) @map("criado_em") @db.Timestamptz()
+
+  @@map("log_integracao")
+}
+
+model LogAcessoProntuario {
+  id             BigInt         @id @default(autoincrement())
+  profissionalId BigInt         @map("profissional_id")
+  pacienteId     BigInt         @map("paciente_id")
+  acao           AcaoProntuario
+  criadoEm       DateTime       @default(now()) @map("criado_em") @db.Timestamptz()
+
+  profissional   Profissional   @relation(fields: [profissionalId], references: [id])
+  paciente       Paciente       @relation(fields: [pacienteId], references: [id])
+
+  @@map("log_acesso_prontuario")
+}
+
+// =====================================================================
+// 10. VIEWS (Mapeadas para leitura via Prisma Client)
+// =====================================================================
+
+view VResumoPaciente {
+  pacienteId        BigInt          @unique @map("paciente_id")
+  numeroProntuario  String          @map("numero_prontuario")
+  nome              String
+  situacaoAtual     EstadoPaciente? @map("situacao_atual")
+  situacaoEm        DateTime?       @map("situacao_em")
+  retornoSugeridoEm DateTime?       @map("retorno_sugerido_em")
+  ultimoAtendimento DateTime?       @map("ultimo_atendimento")
+  totalCrises       BigInt          @map("total_crises")
+
+  @@map("v_resumo_paciente")
+}
+
+view VFaltasSemRemarcacao {
+  id             BigInt            @unique
+  pacienteId     BigInt            @map("paciente_id")
+  profissionalId BigInt            @map("profissional_id")
+  tipoId         Int               @map("tipo_id")
+  dataHora       DateTime          @map("data_hora")
+  status         StatusAgendamento
+  remarcadoDeId  BigInt?           @map("remarcado_de_id")
+  motivoFalta    String?           @map("motivo_falta")
+  contatadoEm    DateTime?         @map("contatado_em")
+  canalContato   CanalContato?     @map("canal_contato")
+  criadoPor      BigInt?           @map("criado_por")
+  criadoEm       DateTime          @map("criado_em")
+
+  @@map("v_faltas_sem_remarcacao")
+}
