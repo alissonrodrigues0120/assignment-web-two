@@ -1,0 +1,31 @@
+# Dependências
+node_modules/
+
+# Build outputs
+dist/
+.vite/
+
+# Variáveis de ambiente (nunca versionar)
+.env
+.env.local
+.env.*.local
+
+# Prisma gerado (recriado via prisma generate)
+apps/bff/node_modules/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.suo
+*.user

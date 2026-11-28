@@ -1,0 +1,70 @@
+version: '3.9'
+
+# CAPS Quixadá — Ambiente de desenvolvimento
+# Uso: docker compose up
+#
+# Serviços:
+#   postgres → localhost:5433 (clientes como DBeaver/pgAdmin)
+#   bff      → http://localhost:3000  (API REST)
+#   fed      → http://localhost:5173  (Interface web)
+
+services:
+  postgres:
+    image: postgres:14-alpine
+    container_name: caps_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: caps_quixada123
+      POSTGRES_DB: caps_quixada
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  bff:
+    build:
+      context: ./apps/bff
+      dockerfile: Dockerfile.dev
+    container_name: caps_bff
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:caps_quixada123@postgres:5432/caps_quixada
+      JWT_SECRET: dev_secret_altere_em_producao
+      PORT: 3000
+      NODE_ENV: development
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3000:3000"
+    volumes:
+      # Hot-reload: mudanças em src/ e prisma/ refletem sem rebuild da imagem
+      - ./apps/bff/src:/app/src
+      - ./apps/bff/prisma:/app/prisma
+    restart: unless-stopped
+
+  fed:
+    build:
+      context: ./apps/fed
+      dockerfile: Dockerfile.dev
+    container_name: caps_fed
+    depends_on:
+      - bff
+    environment:
+      VITE_API_URL: http://localhost:3000
+    ports:
+      - "5173:5173"
+    volumes:
+      # Hot-reload: mudanças em src/ e index.html refletem via Vite HMR
+      - ./apps/fed/src:/app/src
+      - ./apps/fed/index.html:/app/index.html
+    restart: unless-stopped
+
+volumes:
+  pgdata:
