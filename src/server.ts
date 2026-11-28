@@ -1,3 +1,4 @@
+import cors from 'cors';
 import express from 'express';
 import { prisma } from './client';
 import { env } from './config/env';
@@ -7,10 +8,19 @@ import { profissionaisRouter } from './modules/profissionais/routes';
 
 const app = express();
 
+app.use(
+  cors({
+    origin: process.env.CORS_ORIGIN?.split(',') ?? 'http://localhost:5173',
+  })
+);
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
+});
+
+app.get('/', (_req, res) => {
+  res.json({ nome: 'API do CAPS', status: 'ok' });
 });
 
 app.use('/auth', profissionaisRouter);

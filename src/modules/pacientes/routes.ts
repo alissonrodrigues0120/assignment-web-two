@@ -15,8 +15,8 @@ import {
 
 export const pacientesRouter = Router();
 
-pacientesRouter.use(autenticar);
-
+// Lista de referência, sem dado de paciente: pode ser pública
+// (a ficha de admissão precisa dela antes do login).
 pacientesRouter.get(
   '/origens-encaminhamento',
   asyncHandler(async (_req, res) => {
@@ -26,6 +26,9 @@ pacientesRouter.get(
     res.json(jsonSafe(origens));
   })
 );
+
+// Daqui para baixo, tudo exige login.
+pacientesRouter.use(autenticar);
 
 pacientesRouter.get(
   '/resumo',
