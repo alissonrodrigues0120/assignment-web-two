@@ -1,0 +1,42 @@
+.evaluation-form { margin: 14px 0 18px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+
+/* ---------- Folha de evolução ---------- */
+.folha { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px 18px; }
+.folha__cabecalho { text-align: center; margin-bottom: 16px; }
+.folha__cabecalho p { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); line-height: 1.5; }
+.folha__cabecalho h3 { margin-top: 10px; font-family: var(--font-serif); font-size: 1.05rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.folha__paciente { margin-bottom: 14px; font-size: 0.88rem; }
+.folha__rotulo { display: block; margin-bottom: 2px; font-size: 0.85rem; font-weight: 600; }
+
+/* Pauta de caderno: linhas alinhadas ao texto */
+.ruled {
+  display: block; width: 100%;
+  padding: 0 2px; border: 0; border-radius: 0; box-shadow: none; outline: none;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #9bbdb3 27px, #9bbdb3 28px);
+  background-attachment: local;
+  line-height: 28px; white-space: pre-wrap; overflow-wrap: anywhere;
+  resize: vertical;
+}
+textarea.ruled:focus { box-shadow: none; background-color: #f9fffd; }
+p.ruled { resize: none; min-height: 28px; }
+
+.folha__novo { margin-bottom: 8px; }
+.folha__acoes { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.folha__carimbo { font-size: 0.82rem; color: var(--ink-2); }
+.folha__registros { list-style: none; margin: 22px 0 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+.folha-registro { break-inside: avoid; }
+.folha-registro header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 0.82rem; color: var(--ink-2); }
+.folha-registro header .mono { color: var(--ink); font-weight: 600; }
+.folha__aviso { margin-top: 16px; font-size: 0.75rem; color: var(--muted); }
+
+/* ---------- Impressão: só a folha ---------- */
+@media print {
+  body { background: #fff; }
+  .sidebar, .page-header, .ficha-tags, .no-print, .modal-overlay { display: none !important; }
+  .app-shell, .ficha-grid { display: block; }
+  .app-main { padding: 0; }
+  .card { box-shadow: none; border: 0; padding: 0; }
+  .folha { border: 0; padding: 0; }
+  .ruled { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #555 27px, #555 28px); }
+}
