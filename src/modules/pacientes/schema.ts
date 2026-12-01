@@ -101,3 +101,9 @@ export const listarPacientesSchema = z.object({
   take: z.coerce.number().int().min(1).max(100).default(20),
   skip: z.coerce.number().int().min(0).default(0),
 });
+
+export const resumoPacientesSchema = z.object({
+  situacao: z.enum(['estavel', 'atencao', 'crise']).optional(),
+});
+
+export type ResumoFiltros = z.infer<typeof resumoPacientesSchema>;

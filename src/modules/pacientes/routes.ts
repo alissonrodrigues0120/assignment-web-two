@@ -1,13 +1,12 @@
 import { Router } from 'express';
-import { z } from 'zod';
-import { prisma } from '../../client';
 import { autenticar, exigirPerfil } from '../../middlewares/auth';
 import { asyncHandler } from '../../utils/async-handler';
 import { paraBigInt } from '../../utils/ids';
 import { jsonSafe } from '../../utils/json';
-import { acolhimentoSchema, listarPacientesSchema } from './schema';
+import { acolhimentoSchema, listarPacientesSchema, resumoPacientesSchema } from './schema';
 import {
   buscarPaciente,
+  listarOrigens,
   listarPacientes,
   registrarAcolhimento,
   resumoPacientes,
@@ -20,10 +19,7 @@ export const pacientesRouter = Router();
 pacientesRouter.get(
   '/origens-encaminhamento',
   asyncHandler(async (_req, res) => {
-    const origens = await prisma.origemEncaminhamento.findMany({
-      orderBy: { nome: 'asc' },
-    });
-    res.json(jsonSafe(origens));
+    res.json(jsonSafe(await listarOrigens()));
   })
 );
 
@@ -33,10 +29,7 @@ pacientesRouter.use(autenticar);
 pacientesRouter.get(
   '/resumo',
   asyncHandler(async (req, res) => {
-    const situacao = z
-      .enum(['estavel', 'atencao', 'crise'])
-      .optional()
-      .parse(req.query.situacao);
+    const { situacao } = resumoPacientesSchema.parse(req.query);
     res.json(jsonSafe(await resumoPacientes(situacao)));
   })
 );

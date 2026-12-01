@@ -274,6 +274,12 @@ export async function buscarPaciente(id: bigint, profissionalId: bigint) {
   return paciente;
 }
 
+export async function listarOrigens() {
+  return prisma.origemEncaminhamento.findMany({
+    orderBy: { nome: 'asc' },
+  });
+}
+
 export async function resumoPacientes(situacao?: EstadoPaciente) {
   return prisma.vResumoPaciente.findMany({
     where: situacao ? { situacaoAtual: situacao } : undefined,
