@@ -6,7 +6,7 @@ dist/
 .vite/
 
 # Variáveis de ambiente (nunca versionar)
-.env
+.env*
 .env.local
 .env.*.local
 
