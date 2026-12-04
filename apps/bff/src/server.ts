@@ -4,7 +4,8 @@ import { prisma } from './client';
 import { env } from './config/env';
 import { erroHandler } from './middlewares/erro';
 import { pacientesRouter } from './modules/pacientes/routes';
-import { profissionaisRouter } from './modules/profissionais/routes';
+import { authRouter, profissionaisRouter } from './modules/profissionais/routes';
+import { agendamentosRouter } from './modules/agendamentos/routes';
 
 const app = express();
 
@@ -23,8 +24,10 @@ app.get('/', (_req, res) => {
   res.json({ nome: 'API do CAPS', status: 'ok' });
 });
 
-app.use('/auth', profissionaisRouter);
+app.use('/auth', authRouter);
+app.use('/profissionais', profissionaisRouter);
 app.use('/pacientes', pacientesRouter);
+app.use('/agendamentos', agendamentosRouter);
 
 app.use(erroHandler);
 
