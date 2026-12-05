@@ -18,8 +18,7 @@ export default function Login() {
     setErro('');
     setCarregando(true);
     try {
-      const prof = await login(email.trim(), senha);
-      localStorage.setItem('caps_profissional', JSON.stringify(prof));
+      await login(email.trim(), senha);
       nav('/', { replace: true });
     } catch (err) {
       if (!(err instanceof ApiError)) {

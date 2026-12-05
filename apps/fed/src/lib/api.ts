@@ -10,10 +10,26 @@ export class ApiError extends Error {
   }
 }
 
+export interface Profissional {
+  id: string;
+  nome: string;
+  perfil: string;
+  funcao: string;
+}
+
 export const sessao = {
   token: () => localStorage.getItem('caps_token'),
   salvar: (token: string) => localStorage.setItem('caps_token', token),
-  limpar: () => localStorage.removeItem('caps_token'),
+  salvarProfissional: (p: Profissional) =>
+    localStorage.setItem('caps_profissional', JSON.stringify(p)),
+  profissional: (): Profissional | null => {
+    const raw = localStorage.getItem('caps_profissional');
+    return raw ? (JSON.parse(raw) as Profissional) : null;
+  },
+  limpar: () => {
+    localStorage.removeItem('caps_token');
+    localStorage.removeItem('caps_profissional');
+  },
 };
 
 async function req<T>(caminho: string, init: RequestInit = {}): Promise<T> {
@@ -27,7 +43,10 @@ async function req<T>(caminho: string, init: RequestInit = {}): Promise<T> {
   });
   const corpo = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401) sessao.limpar();
+    if (res.status === 401) {
+      sessao.limpar();
+      window.dispatchEvent(new Event('caps:sessao-expirada'));
+    }
     throw new ApiError(
       res.status,
       corpo?.erro ?? 'Erro ao falar com o servidor',
@@ -37,13 +56,6 @@ async function req<T>(caminho: string, init: RequestInit = {}): Promise<T> {
   return corpo as T;
 }
 
-export interface Profissional {
-  id: string;
-  nome: string;
-  perfil: string;
-  funcao: string;
-}
-
 // Use no formulário de login: POST /auth/login e guarda o token.
 export async function login(email: string, senha: string) {
   const r = await req<{ token: string; profissional: Profissional }>(
@@ -51,8 +63,45 @@ export async function login(email: string, senha: string) {
     { method: 'POST', body: JSON.stringify({ email, senha }) }
   );
   sessao.salvar(r.token);
+  sessao.salvarProfissional(r.profissional);
   return r.profissional;
 }
+
+export const buscarPerfil = () => req<Profissional>('/auth/me');
+
+export interface PacienteDetalhe {
+  id: string;
+  numeroProntuario: string;
+  nome: string;
+  nomeSocial?: string | null;
+  dataNascimento?: string | null;
+  cns?: string | null;
+  telefone?: string | null;
+  admissoes: Array<{
+    origem: { nome: string };
+  }>;
+  situacoes: Array<{
+    estado: string;
+    dataAvaliacao: string;
+    justificativa?: string | null;
+  }>;
+  pts: Array<{
+    objetivos?: string | null;
+    equipe: Array<{ profissional: { id: string; nome: string } }>;
+  }>;
+  medicamentos: Array<{
+    medicamento: { nome: string; concentracao?: string | null };
+    posologia?: string | null;
+  }>;
+  agendamentos: Array<{
+    id: string;
+    dataHora: string;
+    status: string;
+  }>;
+}
+
+export const buscarPaciente = (id: string) =>
+  req<PacienteDetalhe>(`/pacientes/${id}`);
 
 export interface Origem {
   id: number;
@@ -81,13 +130,12 @@ export interface PacienteCard {
   numeroProntuario: string;
   dataNascimento?: string | null;
   criadoEm?: string;
-  situacao?: string | null; // crise | atencao | estavel (vem de /pacientes/resumo)
-  // Ainda sem rota na API: ficam vazios até a agenda e o CAF serem ligados.
+  situacao?: string | null; // situação é pode ser setada como: crise | atencao | estavel (vem de /pacientes/resumo)
   proximoAtendimento?: string | null;
-  cafStatus?: string | null; // retirado | nao_retirado | em_falta | sem_medicacao
+  cafStatus?: string | null; // essa informação tá aqui mas não tem sistema do CAF só pra deixar claro! 
+  // cafStatus pode ser setado como: retirado | nao_retirado | em_falta | sem_medicacao
 }
 
-// Junta a lista de pacientes com a situação atual (view de resumo).
 export async function carregarPacientes(): Promise<PacienteCard[]> {
   const [lista, resumo] = await Promise.all([
     req<PacienteCard[]>('/pacientes?take=100'),
