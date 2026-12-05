@@ -1,12 +1,13 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { useData } from '../../compartilhado/context/DataContext';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import FolhaEvolucao from '../components/FolhaEvolucao';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { CAF_LABEL, SITUACOES } from '../../compartilhado/data/mockData';
+import { SITUACOES } from '../../compartilhado/data/mockData';
+import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
+import type { Situacao } from '../../compartilhado/types';
 
 interface CampoProps {
   rotulo: string;
@@ -23,13 +24,33 @@ function Campo({ rotulo, children, mono }: CampoProps) {
   );
 }
 
+function calcularIdade(dataNascimento?: string | null): string {
+  if (!dataNascimento) return '–';
+  const anos = Math.floor(
+    (Date.now() - new Date(dataNascimento).getTime()) / (365.25 * 24 * 3600 * 1000)
+  );
+  return `${anos} anos`;
+}
+
 export default function PacienteDetalhe() {
   const { id } = useParams<{ id: string }>();
-  const { pacientes } = useData();
+  const [paciente, setPaciente] = useState<PacienteDetalhe | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState(false);
 
-  const paciente = pacientes.find((p) => p.id === id);
+  useEffect(() => {
+    if (!id) return;
+    setCarregando(true);
+    setErro(false);
+    buscarPaciente(id)
+      .then(setPaciente)
+      .catch(() => setErro(true))
+      .finally(() => setCarregando(false));
+  }, [id]);
 
-  if (!paciente) {
+  if (carregando) return <p className="empty">Carregando...</p>;
+
+  if (erro || !paciente) {
     return (
       <>
         <PageHeader title="Paciente não encontrado" subtitle="Esse cadastro não existe ou foi removido." />
@@ -38,20 +59,20 @@ export default function PacienteDetalhe() {
     );
   }
 
+  const situacaoAtual = [...paciente.situacoes]
+    .sort((a, b) => b.dataAvaliacao.localeCompare(a.dataAvaliacao))[0]?.estado as Situacao | undefined;
+
   return (
     <>
-      <PageHeader
-        eyebrow="Ficha do paciente"
-        title={paciente.nome}
-      >
+      <PageHeader eyebrow="Ficha do paciente" title={paciente.nome}>
         <Link to="/pacientes" className="link-mono back-link">
           <ArrowLeft size={14} /> Voltar aos pacientes
         </Link>
       </PageHeader>
 
       <div className="ficha-tags">
-        <span className="badge badge--code">{paciente.codigo}</span>
-        <Badge tone={paciente.situacao}>{SITUACOES[paciente.situacao]}</Badge>
+        <span className="badge badge--code">{paciente.numeroProntuario}</span>
+        {situacaoAtual && <Badge tone={situacaoAtual}>{SITUACOES[situacaoAtual]}</Badge>}
       </div>
 
       <div className="ficha-grid">
@@ -59,16 +80,20 @@ export default function PacienteDetalhe() {
           <section className="card no-print">
             <h2 className="card__title card__title--rule">Dados do paciente</h2>
             <div className="data-grid">
-              <Campo rotulo="Nascimento" mono>{paciente.nascimento} · {paciente.idade} anos</Campo>
-              <Campo rotulo="Cartão SUS" mono>{paciente.sus}</Campo>
-              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone}</Campo>
-              <Campo rotulo="Como chegou">{paciente.comoChegou}</Campo>
+              <Campo rotulo="Nascimento" mono>
+                {paciente.dataNascimento
+                  ? `${new Date(paciente.dataNascimento).toLocaleDateString('pt-BR')} · ${calcularIdade(paciente.dataNascimento)}`
+                  : '–'}
+              </Campo>
+              <Campo rotulo="Cartão SUS" mono>{paciente.cns ?? '–'}</Campo>
+              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone ?? '–'}</Campo>
+              <Campo rotulo="Como chegou">{paciente.admissoes[0]?.origem.nome ?? '–'}</Campo>
             </div>
           </section>
 
           <section className="card no-print">
             <h2 className="card__title">Projeto Terapêutico Singular</h2>
-            <p>{paciente.pts}</p>
+            <p>{paciente.pts[0]?.objetivos ?? 'Nenhum PTS registrado.'}</p>
           </section>
 
           <FolhaEvolucao paciente={paciente} />
@@ -78,21 +103,20 @@ export default function PacienteDetalhe() {
           <AvaliacaoEquipe paciente={paciente} />
 
           <section className="card no-print">
-            <div className="card__head">
-              <h2 className="card__title">Medicação · CAF</h2>
-              <Badge tone="simulado">simulado</Badge>
-            </div>
-            {paciente.medicacoes.length === 0 ? (
+            <h2 className="card__title">Medicação</h2>
+            {paciente.medicamentos.length === 0 ? (
               <p className="empty empty--tight">Sem medicação prescrita.</p>
             ) : (
               <ul className="meds">
-                {paciente.medicacoes.map((m) => (
-                  <li key={m.nome}>
+                {paciente.medicamentos.map((m, i) => (
+                  <li key={i}>
                     <div>
-                      <strong>{m.nome}</strong>
-                      <span className="mono muted">{m.dose}</span>
+                      <strong>{m.medicamento.nome}</strong>
+                      {m.medicamento.concentracao && (
+                        <span className="mono muted"> {m.medicamento.concentracao}</span>
+                      )}
                     </div>
-                    <Badge tone={m.status}>{CAF_LABEL[m.status]}</Badge>
+                    {m.posologia && <span className="muted">{m.posologia}</span>}
                   </li>
                 ))}
               </ul>

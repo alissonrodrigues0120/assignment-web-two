@@ -3,7 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Printer, Save } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import type { Origem } from '../../compartilhado/types';
+import {
+  ApiError,
+  listarOrigens,
+  registrarAcolhimento,
+  type Origem as OrigenAPI,
+  type PacienteCriado,
+} from '../../lib/api';
 
 interface Form {
   numeroProntuario: string;
@@ -40,7 +46,7 @@ interface Form {
   rendaOutros: string;
   resideCom: string;
   queixaPrincipal: string;
-  origem: Origem | '';
+  origemId: string;
   encaminhamentoDoc: string;
   temDiagnostico: string;
   diagnostico: string;
@@ -48,20 +54,6 @@ interface Form {
 }
 
 type Chave = { [K in keyof Form]: Form[K] extends string ? K : never }[keyof Form];
-
-const ORIGENS_CAPS: Origem[] = [
-  'Demanda espontânea',
-  'Encaminhamento UBS',
-  'Encaminhamento CRAS',
-  'Hospital / UPA',
-  'Outro',
-];
-
-const ORIGENS_EXIGEM_DOC: Origem[] = [
-  'Encaminhamento UBS',
-  'Encaminhamento CRAS',
-  'Hospital / UPA',
-];
 
 const criarInicial = (dataBase: string): Form => ({
   numeroProntuario: '',
@@ -98,7 +90,7 @@ const criarInicial = (dataBase: string): Form => ({
   rendaOutros: '',
   resideCom: '',
   queixaPrincipal: '',
-  origem: '',
+  origemId: '',
   encaminhamentoDoc: '',
   temDiagnostico: '',
   diagnostico: '',
@@ -108,17 +100,6 @@ const criarInicial = (dataBase: string): Form => ({
 const t = (v: string) => (v.trim() === '' ? undefined : v.trim());
 const n = (v: string) => (v.trim() === '' ? undefined : Number(v.replace(',', '.')));
 const digitos = (v: string) => t(v.replace(/\D/g, ''));
-
-function paraInputDate(ddMmAaaa?: string): string {
-  if (!ddMmAaaa) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(ddMmAaaa)) return ddMmAaaa;
-  const partes = ddMmAaaa.split('/');
-  if (partes.length === 3) {
-    const [dia, mes, ano] = partes;
-    return `${ano}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
-  }
-  return '';
-}
 
 function idade(nasc: string) {
   if (!nasc) return '';
@@ -200,9 +181,14 @@ export default function FichaAdmissao() {
       : new Date(hoje).toLocaleDateString('en-CA');
 
   const [f, setF] = useState<Form>(() => criarInicial(dataBase));
+  const [origens, setOrigens] = useState<OrigenAPI[]>([]);
   const [erros, setErros] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
-  const [salvoNome, setSalvoNome] = useState<string | null>(null);
+  const [salvo, setSalvo] = useState<PacienteCriado | null>(null);
+
+  useEffect(() => {
+    listarOrigens().then(setOrigens).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const pacienteId = searchParams.get('pacienteId');
@@ -213,12 +199,9 @@ export default function FichaAdmissao() {
     if (pac || ag) {
       setF((prev) => ({
         ...prev,
-        numeroProntuario: pac?.codigo ?? prev.numeroProntuario,
-        cns: pac?.sus ?? prev.cns,
+        numeroProntuario: pac?.numeroProntuario ?? prev.numeroProntuario,
         nome: pac?.nome ?? prev.nome,
-        dataNascimento: paraInputDate(pac?.nascimento) || prev.dataNascimento,
-        telefone: pac?.telefone ?? prev.telefone,
-        origem: pac?.comoChegou ?? prev.origem,
+        dataNascimento: pac?.dataNascimento?.slice(0, 10) || prev.dataNascimento,
         queixaPrincipal: ag?.obs ?? prev.queixaPrincipal,
       }));
     }
@@ -231,7 +214,8 @@ export default function FichaAdmissao() {
       up(k, e.target.value),
   });
 
-  const exigeDoc = f.origem ? ORIGENS_EXIGEM_DOC.includes(f.origem) : false;
+  const origemSelecionada = origens.find((o) => String(o.id) === f.origemId);
+  const exigeDoc = origemSelecionada?.exigeDocumento ?? false;
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -239,9 +223,9 @@ export default function FichaAdmissao() {
     if (!f.nome.trim()) faltas.push('Informe o nome do paciente.');
     if (f.cns && digitos(f.cns)?.length !== 15) faltas.push('O CNS deve ter 15 dígitos.');
     if (f.cpf && digitos(f.cpf)?.length !== 11) faltas.push('O CPF deve ter 11 dígitos.');
-    if (!f.origem) faltas.push('Selecione como o paciente chegou ao CAPS (encaminhamento).');
+    if (!f.origemId) faltas.push('Selecione como o paciente chegou ao CAPS (encaminhamento).');
     if (exigeDoc && !f.encaminhamentoDoc.trim()) {
-      faltas.push(`Encaminhamento via ${f.origem} exige o documento de encaminhamento.`);
+      faltas.push(`Encaminhamento via ${origemSelecionada?.nome} exige o documento de encaminhamento.`);
     }
 
     if (faltas.length) {
@@ -295,26 +279,29 @@ export default function FichaAdmissao() {
         })),
         resideCom: t(f.resideCom),
         queixaPrincipal: t(f.queixaPrincipal),
-        origem: f.origem,
+        origemId: Number(f.origemId),
         encaminhamentoDoc: t(f.encaminhamentoDoc),
         diagnostico: f.temDiagnostico === 'sim' ? t(f.diagnostico) : undefined,
         comorbidades: t(f.comorbidades),
       };
 
-      console.log('Ficha de admissão:', payload);
-      setSalvoNome(f.nome.trim());
+      setSalvo(await registrarAcolhimento(payload));
       window.scrollTo({ top: 0 });
+    } catch (err) {
+      setErros([err instanceof ApiError ? err.message : 'Erro ao salvar. Tente novamente.']);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setEnviando(false);
     }
   }
 
-  if (salvoNome) {
+  if (salvo) {
     return (
       <main className="mx-auto max-w-xl px-4 py-20 text-center">
         <h1 className="font-serif text-3xl font-semibold text-[#124d42]">Ficha registrada</h1>
         <p className="mt-3 text-[#3f6358]">
-          A ficha de admissão de <strong className="text-[#124d42]">{salvoNome}</strong> foi preenchida.
+          <strong className="text-[#124d42]">{salvo.nome}</strong> foi admitido(a) com o prontuário{' '}
+          <strong className="text-[#124d42]">{salvo.numeroProntuario}</strong>.
         </p>
         <div className="mt-8 flex justify-center gap-3">
           <button
@@ -327,7 +314,7 @@ export default function FichaAdmissao() {
           <button
             type="button"
             onClick={() => {
-              setSalvoNome(null);
+              setSalvo(null);
               setF(criarInicial(dataBase));
             }}
             className="rounded-lg bg-[#124d42] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
@@ -590,14 +577,18 @@ export default function FichaAdmissao() {
             <textarea rows={3} className={entrada} {...bind('queixaPrincipal')} />
           </Campo>
           <Campo label="Encaminhamento *">
-            <Opcoes
-              valor={f.origem}
-              onChange={(v) => up('origem', v as Origem | '')}
-              opcoes={ORIGENS_CAPS.map((o) => [o, o])}
-            />
+            {origens.length === 0 ? (
+              <span className="text-sm text-[#6b8a80]">Carregando opções…</span>
+            ) : (
+              <Opcoes
+                valor={f.origemId}
+                onChange={(v) => up('origemId', v)}
+                opcoes={origens.map((o) => [String(o.id), o.nome])}
+              />
+            )}
           </Campo>
           {exigeDoc && (
-            <Campo label={`Documento de encaminhamento (${f.origem}) *`}>
+            <Campo label={`Documento de encaminhamento (${origemSelecionada?.nome}) *`}>
               <input
                 className={entrada}
                 placeholder="Nº ou identificação do documento"

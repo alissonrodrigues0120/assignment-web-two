@@ -2,60 +2,87 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
-import {
-  AGENDAMENTOS_INICIAIS,
-  HOJE,
-  PACIENTES_INICIAIS,
-  USUARIOS,
-} from '../data/mockData';
-import { paraInputDateTime } from '../utils/format';
+import { AGENDAMENTOS_INICIAIS } from '../data/mockData';
+import { carregarPacientes, sessao, type PacienteCard, type Profissional } from '../../lib/api';
 import type {
   Agendamento,
-  Evolucao,
   ModalState,
   NovaAvaliacao,
   NovoAgendamento,
-  NovoPaciente,
   OpcoesAgendamento,
-  Paciente,
   PerfilId,
   Usuario,
-  Avaliacao,
 } from '../types';
 
 interface DataContextValue {
   hoje: Date;
   usuario: Usuario;
-  perfis: Usuario[];
   perfilId: PerfilId;
-  setPerfilId: (id: PerfilId) => void;
   registrarAvaliacao: (pacienteId: string, dados: NovaAvaliacao) => void;
   registrarEvolucao: (pacienteId: string, texto: string) => void;
-  pacientes: Paciente[];
+  pacientes: PacienteCard[];
+  carregandoPacientes: boolean;
   agendamentos: Agendamento[];
   modal: ModalState;
   abrirAgendamento: (opcoes?: OpcoesAgendamento) => void;
   abrirCadastro: () => void;
   fecharModal: () => void;
   addAgendamento: (dados: NovoAgendamento) => Agendamento;
-  addPaciente: (dados: NovoPaciente) => Paciente;
+  recarregarPacientes: () => void;
   restaurarExemplo: () => void;
 }
+
+function perfilParaModulo(perfil: string): PerfilId {
+  if (perfil === 'recepcao' || perfil === 'admin') return 'recepcao';
+  return 'psicologia'; // tecnico e coordenacao
+}
+
+function profissionalParaUsuario(prof: Profissional): Usuario {
+  const primeiroNome = prof.nome.split(' ')[0];
+  return {
+    id: perfilParaModulo(prof.perfil),
+    nome: prof.nome,
+    primeiroNome,
+    papel: prof.funcao,
+    inicial: primeiroNome[0]?.toUpperCase() ?? '?',
+  };
+}
+
+const USUARIO_VAZIO: Usuario = {
+  id: 'recepcao',
+  nome: '',
+  primeiroNome: '',
+  papel: '',
+  inicial: '?',
+};
 
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [pacientes, setPacientes] = useState<Paciente[]>(PACIENTES_INICIAIS);
+  const [pacientes, setPacientes] = useState<PacienteCard[]>([]);
+  const [carregandoPacientes, setCarregandoPacientes] = useState(true);
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>(AGENDAMENTOS_INICIAIS);
-  // { tipo: 'agendamento', pacienteId?, remarcaDeId? } | { tipo: 'paciente' } | null
   const [modal, setModal] = useState<ModalState>(null);
-  // Perfil de demonstração: troque por usuário vindo da autenticação
-  const [perfilId, setPerfilId] = useState<PerfilId>('psicologia');
-  const usuario = USUARIOS[perfilId];
+
+  const recarregarPacientes = useCallback(() => {
+    setCarregandoPacientes(true);
+    carregarPacientes()
+      .then(setPacientes)
+      .finally(() => setCarregandoPacientes(false));
+  }, []);
+
+  useEffect(() => { recarregarPacientes(); }, [recarregarPacientes]);
+  const [prof] = useState(() => sessao.profissional());
+  const perfilId: PerfilId = prof ? perfilParaModulo(prof.perfil) : 'recepcao';
+  const usuario = useMemo(
+    () => (prof ? profissionalParaUsuario(prof) : USUARIO_VAZIO),
+    [prof]
+  );
 
   const abrirAgendamento = useCallback(
     (opcoes: OpcoesAgendamento = {}) => setModal({ tipo: 'agendamento', ...opcoes }),
@@ -74,85 +101,40 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return novo;
   }, []);
 
-  const addPaciente = useCallback(
-    (dados: NovoPaciente): Paciente => {
-      const maior = Math.max(...pacientes.map((p) => Number(p.codigo.split('-')[1])));
-      const criado: Paciente = {
-        id: `p${maior + 1}`,
-        codigo: `CAPS-${maior + 1}`,
-        pts: 'Acolhimento inicial e definição do plano terapêutico.',
-        medicacoes: [],
-        avaliacoes: [],
-        ...dados,
-      };
-      setPacientes((lista) => [...lista, criado]);
-      return criado;
-    },
-    [pacientes]
-  );
-
-  // Situação atual + observação. Data e hora são gravadas automaticamente.
+  // Substituídas por chamadas à API no Passo 4 (PacienteDetalhe com dados reais).
   const registrarAvaliacao = useCallback(
-    (pacienteId: string, { situacao, texto }: NovaAvaliacao): void => {
-      const nova: Avaliacao = {
-        id: `av${Date.now()}`,
-        dataHora: paraInputDateTime(new Date()),
-        profissional: usuario.nome,
-        situacao,
-        texto,
-      };
-      setPacientes((lista) =>
-        lista.map((p) =>
-          p.id === pacienteId ? { ...p, situacao, avaliacoes: [nova, ...p.avaliacoes] } : p
-        )
-      );
-    },
-    [usuario.nome]
+    (_pacienteId: string, _dados: NovaAvaliacao): void => {},
+    []
   );
 
-  // Folha de evolução: registro com dia e hora automáticos, sem edição posterior.
   const registrarEvolucao = useCallback(
-    (pacienteId: string, texto: string): void => {
-      const nova: Evolucao = {
-        id: `ev${Date.now()}`,
-        dataHora: paraInputDateTime(new Date()),
-        profissional: usuario.nome,
-        texto,
-      };
-      setPacientes((lista) =>
-        lista.map((p) =>
-          p.id === pacienteId ? { ...p, evolucoes: [nova, ...(p.evolucoes ?? [])] } : p
-        )
-      );
-    },
-    [usuario.nome]
+    (_pacienteId: string, _texto: string): void => {},
+    []
   );
 
   const restaurarExemplo = useCallback((): void => {
-    setPacientes(PACIENTES_INICIAIS);
     setAgendamentos(AGENDAMENTOS_INICIAIS);
   }, []);
 
   const value = useMemo<DataContextValue>(
     () => ({
-      hoje: HOJE,
+      hoje: new Date(),
       usuario,
-      perfis: Object.values(USUARIOS),
       perfilId,
-      setPerfilId,
       registrarAvaliacao,
       registrarEvolucao,
       pacientes,
+      carregandoPacientes,
       agendamentos,
       modal,
       abrirAgendamento,
       abrirCadastro,
       fecharModal,
       addAgendamento,
-      addPaciente,
+      recarregarPacientes,
       restaurarExemplo,
     }),
-    [usuario, perfilId, registrarAvaliacao, registrarEvolucao, pacientes, agendamentos, modal, abrirAgendamento, abrirCadastro, fecharModal, addAgendamento, addPaciente, restaurarExemplo]
+    [usuario, perfilId, registrarAvaliacao, registrarEvolucao, pacientes, carregandoPacientes, agendamentos, modal, abrirAgendamento, abrirCadastro, fecharModal, addAgendamento, recarregarPacientes, restaurarExemplo]
   );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

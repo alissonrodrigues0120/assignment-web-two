@@ -1,36 +1,23 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import { INSTITUICAO } from '../../compartilhado/data/mockData';
 import { fmtDataHoraCompleta, paraInputDateTime } from '../../compartilhado/utils/format';
-import type { Paciente } from '../../compartilhado/types';
+import type { PacienteDetalhe } from '../../lib/api';
 
 interface FolhaEvolucaoProps {
-  paciente: Paciente;
+  paciente: PacienteDetalhe;
 }
 
 export default function FolhaEvolucao({ paciente }: FolhaEvolucaoProps) {
-  const { usuario, registrarEvolucao } = useData();
+  const { usuario } = useData();
   const [texto, setTexto] = useState('');
-  const [erro, setErro] = useState('');
   const [agora, setAgora] = useState<Date>(() => new Date());
 
   useEffect(() => {
     const t = setInterval(() => setAgora(new Date()), 15000);
     return () => clearInterval(t);
   }, []);
-
-  const evolucoes = [...(paciente.evolucoes ?? [])].sort((a, b) =>
-    b.dataHora.localeCompare(a.dataHora)
-  );
-
-  const registrar = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!texto.trim()) return setErro('Escreva a evolução antes de registrar.');
-    registrarEvolucao(paciente.id, texto.trim());
-    setTexto('');
-    setErro('');
-  };
 
   return (
     <section className="card folha-card">
@@ -49,10 +36,10 @@ export default function FolhaEvolucao({ paciente }: FolhaEvolucaoProps) {
           <h3>Folha de evolução</h3>
         </header>
         <p className="folha__paciente">
-          <strong>Paciente:</strong> {paciente.nome} · <span className="mono">{paciente.codigo}</span>
+          <strong>Paciente:</strong> {paciente.nome} · <span className="mono">{paciente.numeroProntuario}</span>
         </p>
 
-        <form className="folha__novo no-print" onSubmit={registrar}>
+        <form className="folha__novo no-print" onSubmit={(e) => e.preventDefault()}>
           <label htmlFor="evolucao-texto" className="folha__rotulo">Evolução:</label>
           <textarea
             id="evolucao-texto"
@@ -62,31 +49,18 @@ export default function FolhaEvolucao({ paciente }: FolhaEvolucaoProps) {
             onChange={(e) => setTexto(e.target.value)}
             aria-describedby="evolucao-carimbo"
           />
-          {erro && <p className="form__error" role="alert">{erro}</p>}
           <div className="folha__acoes">
             <p id="evolucao-carimbo" className="folha__carimbo">
               Será registrado em <strong>{fmtDataHoraCompleta(paraInputDateTime(agora))}</strong>
               {' '}por {usuario.nome}
             </p>
-            <button type="submit" className="btn btn--primary">Registrar evolução</button>
+            <button type="submit" className="btn btn--primary" disabled>
+              Registro via API em breve
+            </button>
           </div>
         </form>
 
-        {evolucoes.length === 0 ? (
-          <p className="empty empty--tight">Nenhuma evolução registrada para este paciente.</p>
-        ) : (
-          <ol className="folha__registros">
-            {evolucoes.map((ev) => (
-              <li key={ev.id} className="folha-registro">
-                <header>
-                  <time className="mono" dateTime={ev.dataHora}>{fmtDataHoraCompleta(ev.dataHora)}</time>
-                  <span>{ev.profissional}</span>
-                </header>
-                <p className="ruled">{ev.texto}</p>
-              </li>
-            ))}
-          </ol>
-        )}
+        <p className="notice no-print">Histórico de evoluções via API em breve.</p>
         <p className="folha__aviso no-print">Registros não podem ser editados depois de salvos.</p>
       </div>
     </section>

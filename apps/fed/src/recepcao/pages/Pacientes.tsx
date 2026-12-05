@@ -4,9 +4,9 @@ import { Search, UserPlus } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { CAF_LABEL, SITUACOES } from '../../compartilhado/data/mockData';
-import { fmtDataHoraCurta, normalizar, resumoCAF } from '../../compartilhado/utils/format';
-import type { Agendamento, Situacao } from '../../compartilhado/types';
+import { SITUACOES } from '../../compartilhado/data/mockData';
+import { normalizar } from '../../compartilhado/utils/format';
+import type { Situacao } from '../../compartilhado/types';
 
 type FiltroSituacao = 'todos' | Situacao;
 
@@ -18,8 +18,16 @@ const CHIPS: { id: FiltroSituacao; rotulo: string }[] = [
   { id: 'alta', rotulo: 'Alta' },
 ];
 
+function calcularIdade(dataNascimento?: string | null): string {
+  if (!dataNascimento) return '–';
+  const anos = Math.floor(
+    (Date.now() - new Date(dataNascimento).getTime()) / (365.25 * 24 * 3600 * 1000)
+  );
+  return `${anos} anos`;
+}
+
 export default function Pacientes() {
-  const { pacientes, agendamentos, hoje, abrirCadastro } = useData();
+  const { pacientes, carregandoPacientes, abrirCadastro } = useData();
   const [filtro, setFiltro] = useState<FiltroSituacao>('todos');
   const [busca, setBusca] = useState('');
 
@@ -31,24 +39,25 @@ export default function Pacientes() {
       estavel: 0,
       alta: 0,
     };
-    pacientes.forEach((p) => { c[p.situacao] += 1; });
+    pacientes.forEach((p) => {
+      const sit = p.situacao as Situacao | null;
+      if (sit && sit in c) c[sit] += 1;
+    });
     return c;
   }, [pacientes]);
-
-  const proximoAtendimento = (pacienteId: string): Agendamento | undefined =>
-    agendamentos
-      .filter((a) => a.pacienteId === pacienteId && a.status === 'Agendado' && new Date(a.dataHora) >= hoje)
-      .sort((a, b) => a.dataHora.localeCompare(b.dataHora))[0];
 
   const lista = useMemo(() => {
     const q = normalizar(busca.trim());
     return pacientes.filter((p) => {
       if (filtro !== 'todos' && p.situacao !== filtro) return false;
       if (!q) return true;
-      return normalizar(`${p.nome} ${p.codigo} ${p.sus}`).includes(q) ||
-        p.sus.replace(/\s/g, '').includes(q.replace(/\s/g, ''));
+      return normalizar(`${p.nome} ${p.numeroProntuario}`).includes(q);
     });
   }, [pacientes, filtro, busca]);
+
+  if (carregandoPacientes) {
+    return <p className="empty">Carregando pacientes…</p>;
+  }
 
   return (
     <>
@@ -80,7 +89,7 @@ export default function Pacientes() {
         <label className="search card">
           <Search size={16} />
           <input
-            placeholder="Nome, prontuário ou CNS"
+            placeholder="Nome ou prontuário"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
           />
@@ -92,26 +101,15 @@ export default function Pacientes() {
       ) : (
         <div className="patient-grid">
           {lista.map((p) => {
-            const caf = resumoCAF(p);
-            const prox = proximoAtendimento(p.id);
+            const sit = p.situacao as Situacao | null;
             return (
               <Link key={p.id} to={`/pacientes/${p.id}`} className="card patient-card">
                 <div className="patient-card__top">
                   <div>
                     <h2 className="patient-card__name">{p.nome}</h2>
-                    <span className="mono muted">{p.codigo} · {p.idade} anos</span>
+                    <span className="mono muted">{p.numeroProntuario} · {calcularIdade(p.dataNascimento)}</span>
                   </div>
-                  <Badge tone={p.situacao}>{SITUACOES[p.situacao]}</Badge>
-                </div>
-                <div className="patient-card__meta">
-                  <div>
-                    <span className="meta-label">Próximo atendimento</span>
-                    <span>{prox ? fmtDataHoraCurta(prox.dataHora) : '–'}</span>
-                  </div>
-                  <div>
-                    <span className="meta-label">CAF</span>
-                    {caf ? <Badge tone={caf}>{CAF_LABEL[caf]}</Badge> : <span>Sem medicação</span>}
-                  </div>
+                  {sit && <Badge tone={sit}>{SITUACOES[sit]}</Badge>}
                 </div>
               </Link>
             );
