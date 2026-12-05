@@ -78,33 +78,124 @@ export const registrarAcolhimento = (dados: Record<string, unknown>) =>
 export interface PacienteCard {
   id: string;
   nome: string;
+  nomeSocial?: string | null;
   numeroProntuario: string;
   dataNascimento?: string | null;
   criadoEm?: string;
-  situacao?: string | null; // crise | atencao | estavel (vem de /pacientes/resumo)
+  situacao?: EstadoPaciente | null;
   // Ainda sem rota na API: ficam vazios até a agenda e o CAF serem ligados.
   proximoAtendimento?: string | null;
   cafStatus?: string | null; // retirado | nao_retirado | em_falta | sem_medicacao
 }
 
+export type EstadoPaciente = 'estavel' | 'atencao' | 'crise';
+
+interface ResumoPaciente {
+  pacienteId: string;
+  situacaoAtual: EstadoPaciente | null;
+}
+
+export interface PacienteDetalhe {
+  id: string;
+  nome: string;
+  nomeSocial: string | null;
+  numeroProntuario: string;
+  cns: string | null;
+  cpf: string | null;
+  dataNascimento: string | null;
+  filiacao: string | null;
+  identidadeGenero: string | null;
+  etniaCor: string | null;
+  endereco: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  uf: string | null;
+  telefone: string | null;
+  responsaveis: {
+    id: string;
+    nome: string;
+    parentesco: string | null;
+    telefone: string | null;
+    principal: boolean;
+  }[];
+  admissoes: {
+    id: string;
+    dataAdmissao: string;
+    origem: { nome: string } | null;
+    queixaPrincipal: string | null;
+    diagnostico: string | null;
+    comorbidades: string | null;
+    observacoes: string | null;
+  }[];
+  situacoes: {
+    id: string;
+    estado: EstadoPaciente;
+    dataAvaliacao: string;
+    justificativa: string | null;
+    retornoSugeridoEm: string | null;
+  }[];
+  pts: {
+    id: string;
+    dataInicio: string;
+    objetivos: string | null;
+    atualizacoes: {
+      id: string;
+      dataRegistro: string;
+      descricao: string;
+    }[];
+  }[];
+  medicamentos: {
+    id: string;
+    posologia: string | null;
+    dataInicio: string | null;
+    dataFim: string | null;
+    ativo: boolean;
+    medicamento: {
+      nome: string;
+      concentracao: string | null;
+      forma: string | null;
+    };
+  }[];
+}
+
+async function buscarListaPacientes(): Promise<PacienteCard[]> {
+  return req<PacienteCard[]>('/pacientes?take=100');
+}
+
+async function buscarResumoPacientes(): Promise<ResumoPaciente[]> {
+  return req<ResumoPaciente[]>('/pacientes/resumo');
+}
+
+function combinarSituacoes(
+  lista: PacienteCard[],
+  resumo: ResumoPaciente[]
+): PacienteCard[] {
+  const situacoes = new Map(resumo.map((paciente) => [paciente.pacienteId, paciente.situacaoAtual]));
+  return lista.map((paciente) => ({
+    ...paciente,
+    situacao: situacoes.get(paciente.id) ?? null,
+  }));
+}
+
 // Junta a lista de pacientes com a situação atual (view de resumo).
 export async function carregarPacientes(): Promise<PacienteCard[]> {
   const [lista, resumo] = await Promise.all([
-    req<PacienteCard[]>('/pacientes?take=100'),
-    req<Record<string, unknown>[]>('/pacientes/resumo').catch(() => []),
+    buscarListaPacientes(),
+    buscarResumoPacientes().catch(() => []),
   ]);
 
-  const situacoes = new Map<string, string>();
-  for (const r of resumo) {
-    const s = r.situacaoAtual;
-    if (typeof s !== 'string') continue;
-    const chave = r.id ?? r.pacienteId;
-    if (chave != null) situacoes.set(`id:${chave}`, s);
-    if (typeof r.nome === 'string') situacoes.set(`nome:${r.nome}`, s);
-  }
+  return combinarSituacoes(lista, resumo);
+}
 
-  return lista.map((p) => ({
-    ...p,
-    situacao: situacoes.get(`id:${p.id}`) ?? situacoes.get(`nome:${p.nome}`) ?? null,
-  }));
+// A lista da recepção precisa mostrar erro se o resumo de situação falhar.
+export async function carregarPacientesRecepcao(): Promise<PacienteCard[]> {
+  const [lista, resumo] = await Promise.all([
+    buscarListaPacientes(),
+    buscarResumoPacientes(),
+  ]);
+  return combinarSituacoes(lista, resumo);
+}
+
+export function buscarPaciente(id: string): Promise<PacienteDetalhe> {
+  return req<PacienteDetalhe>(`/pacientes/${encodeURIComponent(id)}`);
 }

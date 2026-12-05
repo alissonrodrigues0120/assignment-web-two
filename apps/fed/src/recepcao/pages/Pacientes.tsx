@@ -1,27 +1,66 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Search, UserPlus } from 'lucide-react';
-import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { CAF_LABEL, SITUACOES } from '../../compartilhado/data/mockData';
-import { fmtDataHoraCurta, normalizar, resumoCAF } from '../../compartilhado/utils/format';
-import type { Agendamento, Situacao } from '../../compartilhado/types';
+import { normalizar } from '../../compartilhado/utils/format';
+import {
+  ApiError,
+  carregarPacientesRecepcao,
+  type EstadoPaciente,
+  type PacienteCard,
+} from '../../lib/api';
 
-type FiltroSituacao = 'todos' | Situacao;
+type FiltroSituacao = 'todos' | EstadoPaciente;
+
+const ROTULOS_SITUACAO: Record<EstadoPaciente, string> = {
+  crise: 'Em crise',
+  atencao: 'Atenção',
+  estavel: 'Estável',
+};
 
 const CHIPS: { id: FiltroSituacao; rotulo: string }[] = [
   { id: 'todos', rotulo: 'Todos' },
   { id: 'crise', rotulo: 'Em crise' },
   { id: 'atencao', rotulo: 'Atenção' },
   { id: 'estavel', rotulo: 'Estável' },
-  { id: 'alta', rotulo: 'Alta' },
 ];
 
+function formatarData(data?: string | null): string {
+  if (!data) return 'Não informado';
+  const [ano, mes, dia] = data.slice(0, 10).split('-');
+  return ano && mes && dia ? `${dia}/${mes}/${ano}` : 'Não informado';
+}
+
 export default function Pacientes() {
-  const { pacientes, agendamentos, hoje, abrirCadastro } = useData();
+  const navigate = useNavigate();
+  const [pacientes, setPacientes] = useState<PacienteCard[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroSituacao>('todos');
   const [busca, setBusca] = useState('');
+
+  useEffect(() => {
+    let ativo = true;
+    carregarPacientesRecepcao()
+      .then((resultado) => {
+        if (ativo) setPacientes(resultado);
+      })
+      .catch((e: unknown) => {
+        if (!ativo) return;
+        setErro(e instanceof Error ? e.message : 'Não foi possível carregar os pacientes.');
+        if (e instanceof ApiError && e.status === 401) {
+          navigate('/login', { replace: true });
+        }
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [navigate]);
 
   const contagem = useMemo(() => {
     const c: Record<FiltroSituacao, number> = {
@@ -29,24 +68,19 @@ export default function Pacientes() {
       crise: 0,
       atencao: 0,
       estavel: 0,
-      alta: 0,
     };
-    pacientes.forEach((p) => { c[p.situacao] += 1; });
+    pacientes.forEach((p) => {
+      if (p.situacao) c[p.situacao] += 1;
+    });
     return c;
   }, [pacientes]);
-
-  const proximoAtendimento = (pacienteId: string): Agendamento | undefined =>
-    agendamentos
-      .filter((a) => a.pacienteId === pacienteId && a.status === 'Agendado' && new Date(a.dataHora) >= hoje)
-      .sort((a, b) => a.dataHora.localeCompare(b.dataHora))[0];
 
   const lista = useMemo(() => {
     const q = normalizar(busca.trim());
     return pacientes.filter((p) => {
       if (filtro !== 'todos' && p.situacao !== filtro) return false;
       if (!q) return true;
-      return normalizar(`${p.nome} ${p.codigo} ${p.sus}`).includes(q) ||
-        p.sus.replace(/\s/g, '').includes(q.replace(/\s/g, ''));
+      return normalizar(`${p.nome} ${p.nomeSocial ?? ''} ${p.numeroProntuario}`).includes(q);
     });
   }, [pacientes, filtro, busca]);
 
@@ -57,9 +91,9 @@ export default function Pacientes() {
         title="Pacientes"
         subtitle={`${pacientes.length} pacientes cadastrados`}
         actions={
-          <button className="btn btn--primary" onClick={abrirCadastro}>
-            <UserPlus size={16} /> Cadastrar paciente
-          </button>
+          <Link className="btn btn--primary" to="/ficha-admissao">
+            <UserPlus size={16} /> Nova admissão
+          </Link>
         }
       />
 
@@ -80,37 +114,38 @@ export default function Pacientes() {
         <label className="search card">
           <Search size={16} />
           <input
-            placeholder="Nome, prontuário ou CNS"
+            placeholder="Nome ou número do prontuário"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
           />
         </label>
       </div>
 
-      {lista.length === 0 ? (
+      {carregando ? (
+        <p className="empty" role="status">Carregando pacientes...</p>
+      ) : erro ? (
+        <p className="form__error" role="alert">{erro}</p>
+      ) : lista.length === 0 ? (
         <p className="empty">Nenhum paciente encontrado.</p>
       ) : (
         <div className="patient-grid">
           {lista.map((p) => {
-            const caf = resumoCAF(p);
-            const prox = proximoAtendimento(p.id);
+            const nomeExibido = p.nomeSocial?.trim() || p.nome;
             return (
               <Link key={p.id} to={`/pacientes/${p.id}`} className="card patient-card">
                 <div className="patient-card__top">
                   <div>
-                    <h2 className="patient-card__name">{p.nome}</h2>
-                    <span className="mono muted">{p.codigo} · {p.idade} anos</span>
+                    <h2 className="patient-card__name">{nomeExibido}</h2>
+                    <span className="mono muted">{p.numeroProntuario}</span>
                   </div>
-                  <Badge tone={p.situacao}>{SITUACOES[p.situacao]}</Badge>
+                  <Badge tone={p.situacao ?? 'neutro'}>
+                    {p.situacao ? ROTULOS_SITUACAO[p.situacao] : 'Sem avaliação'}
+                  </Badge>
                 </div>
                 <div className="patient-card__meta">
                   <div>
-                    <span className="meta-label">Próximo atendimento</span>
-                    <span>{prox ? fmtDataHoraCurta(prox.dataHora) : '–'}</span>
-                  </div>
-                  <div>
-                    <span className="meta-label">CAF</span>
-                    {caf ? <Badge tone={caf}>{CAF_LABEL[caf]}</Badge> : <span>Sem medicação</span>}
+                    <span className="meta-label">Nascimento</span>
+                    <span>{formatarData(p.dataNascimento)}</span>
                   </div>
                 </div>
               </Link>

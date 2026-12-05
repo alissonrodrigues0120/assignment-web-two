@@ -3,7 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Printer, Save } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import type { Origem } from '../../compartilhado/types';
+import {
+  ApiError,
+  listarOrigens,
+  registrarAcolhimento,
+  type Origem as OrigemEncaminhamento,
+  type PacienteCriado,
+} from '../../lib/api';
 
 interface Form {
   numeroProntuario: string;
@@ -40,7 +46,7 @@ interface Form {
   rendaOutros: string;
   resideCom: string;
   queixaPrincipal: string;
-  origem: Origem | '';
+  origemId: string;
   encaminhamentoDoc: string;
   temDiagnostico: string;
   diagnostico: string;
@@ -48,20 +54,6 @@ interface Form {
 }
 
 type Chave = { [K in keyof Form]: Form[K] extends string ? K : never }[keyof Form];
-
-const ORIGENS_CAPS: Origem[] = [
-  'Demanda espontânea',
-  'Encaminhamento UBS',
-  'Encaminhamento CRAS',
-  'Hospital / UPA',
-  'Outro',
-];
-
-const ORIGENS_EXIGEM_DOC: Origem[] = [
-  'Encaminhamento UBS',
-  'Encaminhamento CRAS',
-  'Hospital / UPA',
-];
 
 const criarInicial = (dataBase: string): Form => ({
   numeroProntuario: '',
@@ -98,7 +90,7 @@ const criarInicial = (dataBase: string): Form => ({
   rendaOutros: '',
   resideCom: '',
   queixaPrincipal: '',
-  origem: '',
+  origemId: '',
   encaminhamentoDoc: '',
   temDiagnostico: '',
   diagnostico: '',
@@ -194,21 +186,42 @@ export default function FichaAdmissao() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const dataBase =
-    typeof hoje === 'string'
-      ? hoje.slice(0, 10)
-      : new Date(hoje).toLocaleDateString('en-CA');
+  const dataBase = hoje.toLocaleDateString('en-CA');
 
   const [f, setF] = useState<Form>(() => criarInicial(dataBase));
+  const [origens, setOrigens] = useState<OrigemEncaminhamento[]>([]);
   const [erros, setErros] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
-  const [salvoNome, setSalvoNome] = useState<string | null>(null);
+  const [salvo, setSalvo] = useState<PacienteCriado | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+
+    listarOrigens()
+      .then((resultado) => {
+        if (ativo) setOrigens(resultado);
+      })
+      .catch((err: unknown) => {
+        if (ativo) {
+          setErros([
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar as origens de encaminhamento.',
+          ]);
+        }
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, []);
 
   useEffect(() => {
     const pacienteId = searchParams.get('pacienteId');
     const agendamentoId = searchParams.get('agendamentoId');
     const pac = pacienteId ? pacientes.find((p) => p.id === pacienteId) : undefined;
     const ag = agendamentoId ? agendamentos.find((a) => a.id === agendamentoId) : undefined;
+    const origemId = origens.find((origem) => origem.nome === pac?.comoChegou)?.id;
 
     if (pac || ag) {
       setF((prev) => ({
@@ -218,11 +231,11 @@ export default function FichaAdmissao() {
         nome: pac?.nome ?? prev.nome,
         dataNascimento: paraInputDate(pac?.nascimento) || prev.dataNascimento,
         telefone: pac?.telefone ?? prev.telefone,
-        origem: pac?.comoChegou ?? prev.origem,
+        origemId: origemId ? String(origemId) : prev.origemId,
         queixaPrincipal: ag?.obs ?? prev.queixaPrincipal,
       }));
     }
-  }, [searchParams, pacientes, agendamentos]);
+  }, [searchParams, pacientes, agendamentos, origens]);
 
   const up = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const bind = (k: Chave) => ({
@@ -231,7 +244,8 @@ export default function FichaAdmissao() {
       up(k, e.target.value),
   });
 
-  const exigeDoc = f.origem ? ORIGENS_EXIGEM_DOC.includes(f.origem) : false;
+  const origemSelecionada = origens.find((origem) => String(origem.id) === f.origemId);
+  const exigeDoc = origemSelecionada?.exigeDocumento ?? false;
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -239,13 +253,19 @@ export default function FichaAdmissao() {
     if (!f.nome.trim()) faltas.push('Informe o nome do paciente.');
     if (f.cns && digitos(f.cns)?.length !== 15) faltas.push('O CNS deve ter 15 dígitos.');
     if (f.cpf && digitos(f.cpf)?.length !== 11) faltas.push('O CPF deve ter 11 dígitos.');
-    if (!f.origem) faltas.push('Selecione como o paciente chegou ao CAPS (encaminhamento).');
-    if (exigeDoc && !f.encaminhamentoDoc.trim()) {
-      faltas.push(`Encaminhamento via ${f.origem} exige o documento de encaminhamento.`);
+    if (!origemSelecionada) faltas.push('Selecione como o paciente chegou ao CAPS (encaminhamento).');
+    if (origemSelecionada?.exigeDocumento && !f.encaminhamentoDoc.trim()) {
+      faltas.push(
+        `Encaminhamento via ${origemSelecionada.nome} exige o documento de encaminhamento.`
+      );
     }
 
-    if (faltas.length) {
-      setErros(faltas);
+    if (faltas.length || !origemSelecionada) {
+      setErros(
+        faltas.length > 0
+          ? faltas
+          : ['Selecione como o paciente chegou ao CAPS (encaminhamento).']
+      );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -295,26 +315,36 @@ export default function FichaAdmissao() {
         })),
         resideCom: t(f.resideCom),
         queixaPrincipal: t(f.queixaPrincipal),
-        origem: f.origem,
+        origemId: origemSelecionada.id,
         encaminhamentoDoc: t(f.encaminhamentoDoc),
         diagnostico: f.temDiagnostico === 'sim' ? t(f.diagnostico) : undefined,
         comorbidades: t(f.comorbidades),
       };
 
-      console.log('Ficha de admissão:', payload);
-      setSalvoNome(f.nome.trim());
+      setSalvo(await registrarAcolhimento(payload));
       window.scrollTo({ top: 0 });
+    } catch (err) {
+      setErros([
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar a ficha de admissão.',
+      ]);
+      if (err instanceof ApiError && err.status === 401) {
+        navigate('/login', { replace: true });
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setEnviando(false);
     }
   }
 
-  if (salvoNome) {
+  if (salvo) {
     return (
       <main className="mx-auto max-w-xl px-4 py-20 text-center">
         <h1 className="font-serif text-3xl font-semibold text-[#124d42]">Ficha registrada</h1>
         <p className="mt-3 text-[#3f6358]">
-          A ficha de admissão de <strong className="text-[#124d42]">{salvoNome}</strong> foi preenchida.
+          A ficha de admissão de <strong className="text-[#124d42]">{salvo.nome}</strong> foi registrada
+          com o prontuário <strong className="text-[#124d42]">{salvo.numeroProntuario}</strong>.
         </p>
         <div className="mt-8 flex justify-center gap-3">
           <button
@@ -327,7 +357,8 @@ export default function FichaAdmissao() {
           <button
             type="button"
             onClick={() => {
-              setSalvoNome(null);
+              setSalvo(null);
+              setErros([]);
               setF(criarInicial(dataBase));
             }}
             className="rounded-lg bg-[#124d42] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
@@ -591,13 +622,16 @@ export default function FichaAdmissao() {
           </Campo>
           <Campo label="Encaminhamento *">
             <Opcoes
-              valor={f.origem}
-              onChange={(v) => up('origem', v as Origem | '')}
-              opcoes={ORIGENS_CAPS.map((o) => [o, o])}
+              valor={f.origemId}
+              onChange={(v) => up('origemId', v)}
+              opcoes={origens.map((origem): [string, string] => [
+                String(origem.id),
+                origem.nome,
+              ])}
             />
           </Campo>
           {exigeDoc && (
-            <Campo label={`Documento de encaminhamento (${f.origem}) *`}>
+            <Campo label={`Documento de encaminhamento (${origemSelecionada?.nome}) *`}>
               <input
                 className={entrada}
                 placeholder="Nº ou identificação do documento"

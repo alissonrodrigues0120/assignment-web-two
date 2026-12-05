@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import {
   Pill,
   TriangleAlert,
-  UserPlus,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -33,7 +32,7 @@ function StatCard({ rotulo, valor, detalhe, icone: Icone }: StatCardProps) {
 }
 
 export default function Painel() {
-  const { usuario, hoje, pacientes, abrirCadastro } = useData();
+  const { usuario, hoje, pacientes } = useData();
   const primeiroNome = usuario.primeiroNome;
 
   const emCrise = pacientes.filter((p) => p.situacao === 'crise').length;
@@ -61,10 +60,6 @@ export default function Painel() {
           <section className="card">
             <h2 className="card__title">Ações rápidas</h2>
             <div className="quick-actions">
-              <button className="quick" onClick={abrirCadastro}>
-                <UserPlus size={18} />
-                <span><strong>Cadastrar paciente</strong><small>Acolhimento de novo paciente</small></span>
-              </button>
               <Link className="quick" to="/pacientes">
                 <Users size={18} />
                 <span><strong>Ver pacientes</strong><small>Situação e PTS</small></span>

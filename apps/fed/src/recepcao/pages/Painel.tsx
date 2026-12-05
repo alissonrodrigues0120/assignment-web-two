@@ -6,7 +6,6 @@ import {
   FileText,
   Pill,
   TriangleAlert,
-  UserPlus,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -46,7 +45,7 @@ function StatCard({ rotulo, valor, detalhe, icone: Icone }: StatCardProps) {
 }
 
 export default function Painel() {
-  const { usuario, hoje, pacientes, agendamentos, abrirAgendamento, abrirCadastro } = useData();
+  const { usuario, hoje, pacientes, agendamentos, abrirAgendamento } = useData();
 
   const nomePaciente = (id: string): string => pacientes.find((p) => p.id === id)?.nome ?? '—';
   const primeiroNome = usuario.primeiroNome;
@@ -141,10 +140,6 @@ export default function Painel() {
               <button className="quick" onClick={() => abrirAgendamento()}>
                 <CalendarPlus size={18} />
                 <span><strong>Novo agendamento</strong><small>Agenda única do CAPS</small></span>
-              </button>
-              <button className="quick" onClick={abrirCadastro}>
-                <UserPlus size={18} />
-                <span><strong>Cadastrar paciente</strong><small>Acolhimento de novo paciente</small></span>
               </button>
               <Link className="quick" to="/ficha-admissao">
                 <FileText size={18} />
