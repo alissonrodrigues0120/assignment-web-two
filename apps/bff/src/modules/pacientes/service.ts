@@ -2,7 +2,7 @@ import type { EstadoPaciente, Prisma } from '@prisma/client';
 import { prisma } from '../../client';
 import { AppError } from '../../utils/erros';
 import { paraBigInt } from '../../utils/ids';
-import type { AcolhimentoInput } from './schema';
+import type { AcolhimentoInput, AvaliacaoEquipeInput, EvolucaoClinicaInput, ListarEvolucoesFiltros } from './schema';
 
 type Transacao = Prisma.TransactionClient;
 
@@ -285,4 +285,111 @@ export async function resumoPacientes(situacao?: EstadoPaciente) {
     where: situacao ? { situacaoAtual: situacao } : undefined,
     orderBy: { nome: 'asc' },
   });
+}
+
+export async function registrarAvaliacaoEquipe(
+  pacienteId: bigint,
+  input: AvaliacaoEquipeInput,
+  profissionalId: bigint
+) {
+  const paciente = await prisma.paciente.findUnique({ where: { id: pacienteId } });
+  if (!paciente) throw new AppError(404, 'Paciente não encontrado');
+
+  const situacao = await prisma.pacienteSituacao.create({
+    data: {
+      pacienteId,
+      estado: input.estado,
+      profissionalId,
+      justificativa: input.justificativa,
+      retornoSugeridoEm: input.retornoSugeridoEm,
+    },
+    include: {
+      profissional: { select: { id: true, nome: true } },
+    },
+  });
+
+  await prisma.logAcessoProntuario.create({
+    data: { profissionalId, pacienteId, acao: 'criou' },
+  });
+
+  return situacao;
+}
+
+export async function registrarEvolucaoClinica(
+  pacienteId: bigint,
+  input: EvolucaoClinicaInput,
+  profissionalId: bigint
+) {
+  const paciente = await prisma.paciente.findUnique({ where: { id: pacienteId } });
+  if (!paciente) throw new AppError(404, 'Paciente não encontrado');
+
+  const tipo = await prisma.tipoAtendimento.findUnique({ where: { id: input.tipoId } });
+  if (!tipo) throw new AppError(404, 'Tipo de atendimento não encontrado');
+
+  if (input.agendamentoId) {
+    const agendamento = await prisma.agendamento.findUnique({
+      where: { id: input.agendamentoId },
+    });
+    if (!agendamento) throw new AppError(404, 'Agendamento não encontrado');
+    if (agendamento.pacienteId !== pacienteId) throw new AppError(400, 'Agendamento não pertence a este paciente');
+    if (agendamento.status === 'realizado') throw new AppError(400, 'Agendamento já realizado');
+  }
+
+  const evolucao = await prisma.atendimento.create({
+    data: {
+      pacienteId,
+      profissionalId,
+      tipoId: input.tipoId,
+      evolucao: input.evolucao,
+      agendamentoId: input.agendamentoId,
+    },
+    include: {
+      profissional: { select: { id: true, nome: true } },
+      tipo: { select: { id: true, nome: true } },
+      agendamento: { select: { id: true, dataHora: true, status: true } },
+    },
+  });
+
+  if (input.agendamentoId) {
+    await prisma.agendamento.update({
+      where: { id: input.agendamentoId },
+      data: { status: 'realizado' },
+    });
+  }
+
+  await prisma.logAcessoProntuario.create({
+    data: { profissionalId, pacienteId, acao: 'criou' },
+  });
+
+  return evolucao;
+}
+
+export async function listarEvolucoesClinicas(
+  pacienteId: bigint,
+  filtros: ListarEvolucoesFiltros,
+  profissionalId: bigint
+) {
+  const paciente = await prisma.paciente.findUnique({ where: { id: pacienteId } });
+  if (!paciente) throw new AppError(404, 'Paciente não encontrado');
+
+  const [evolucoes, total] = await Promise.all([
+    prisma.atendimento.findMany({
+      where: { pacienteId },
+      orderBy: { dataHora: 'desc' },
+      take: filtros.take,
+      skip: filtros.skip,
+      include: {
+        profissional: { select: { id: true, nome: true } },
+        tipo: { select: { id: true, nome: true } },
+        agendamento: { select: { id: true, dataHora: true, status: true } },
+      },
+    }),
+    prisma.atendimento.count({ where: { pacienteId } }),
+  ]);
+
+  await prisma.logAcessoProntuario.create({
+    data: { profissionalId, pacienteId, acao: 'visualizou' },
+  });
+
+  return { evolucoes, total };
 }

@@ -107,3 +107,28 @@ export const resumoPacientesSchema = z.object({
 });
 
 export type ResumoFiltros = z.infer<typeof resumoPacientesSchema>;
+
+// Avaliação de equipe (PacienteSituacao)
+export const avaliacaoEquipeSchema = z.object({
+  estado: z.enum(['estavel', 'atencao', 'crise']),
+  justificativa: z.string().optional(),
+  retornoSugeridoEm: z.coerce.date().optional(),
+});
+
+export type AvaliacaoEquipeInput = z.infer<typeof avaliacaoEquipeSchema>;
+
+// Evolução clínica (Atendimento)
+export const evolucaoClinicaSchema = z.object({
+  tipoId: z.number().int().positive(),
+  evolucao: z.string().min(1),
+  agendamentoId: z.string().transform((v) => BigInt(v)).optional(),
+});
+
+export type EvolucaoClinicaInput = z.infer<typeof evolucaoClinicaSchema>;
+
+export const listarEvolucoesSchema = z.object({
+  take: z.coerce.number().int().min(1).max(100).default(20),
+  skip: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListarEvolucoesFiltros = z.infer<typeof listarEvolucoesSchema>;

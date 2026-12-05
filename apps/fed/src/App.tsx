@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
 import { DataProvider } from './compartilhado/context/DataContext';
 import { useData } from './compartilhado/context/DataContext';
 import Layout from './compartilhado/components/Layout';
@@ -17,8 +18,15 @@ function ModuloAtivo() {
 
 function AppPrincipal() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const logado = !!sessao.token();
   if (!logado && pathname !== '/login') return <Navigate to="/login" replace />;
+
+  useEffect(() => {
+    const redirecionar = () => navigate('/login', { replace: true });
+    window.addEventListener('caps:sessao-expirada', redirecionar);
+    return () => window.removeEventListener('caps:sessao-expirada', redirecionar);
+  }, [navigate]);
 
   return (
     <Layout>
