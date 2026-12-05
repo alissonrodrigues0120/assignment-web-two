@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { DataProvider } from './compartilhado/context/DataContext';
 import { useData } from './compartilhado/context/DataContext';
 import Layout from './compartilhado/components/Layout';
 import RotasRecepcao from './recepcao/Rotas';
 import RotasPsicologia from './psicologia/Rotas';
 import RotasPsiquiatria from './psiquiatria/Rotas';
+import FichaAdmissao from './recepcao/pages/FichaAdmissao';
 import Login from './pages/Login';
 import { sessao } from './lib/api';
 
@@ -16,7 +18,7 @@ function ModuloAtivo() {
   return <RotasPsiquiatria />;
 }
 
-function AppPrincipal() {
+function AppPrincipal({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const logado = !!sessao.token();
@@ -28,11 +30,7 @@ function AppPrincipal() {
     return () => window.removeEventListener('caps:sessao-expirada', redirecionar);
   }, [navigate]);
 
-  return (
-    <Layout>
-      <ModuloAtivo />
-    </Layout>
-  );
+  return <Layout>{children}</Layout>;
 }
 
 export default function App() {
@@ -41,7 +39,14 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/*" element={<AppPrincipal />} />
+          <Route
+            path="/ficha-admissao"
+            element={<AppPrincipal><FichaAdmissao /></AppPrincipal>}
+          />
+          <Route
+            path="/*"
+            element={<AppPrincipal><ModuloAtivo /></AppPrincipal>}
+          />
         </Routes>
       </BrowserRouter>
     </DataProvider>

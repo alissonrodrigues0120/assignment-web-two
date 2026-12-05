@@ -30,7 +30,6 @@ interface DataContextValue {
   agendamentos: Agendamento[];
   modal: ModalState;
   abrirAgendamento: (opcoes?: OpcoesAgendamento) => void;
-  abrirCadastro: () => void;
   fecharModal: () => void;
   addAgendamento: (dados: NovoAgendamento) => Agendamento;
   recarregarPacientes: () => void;
@@ -88,7 +87,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     (opcoes: OpcoesAgendamento = {}) => setModal({ tipo: 'agendamento', ...opcoes }),
     []
   );
-  const abrirCadastro = useCallback(() => setModal({ tipo: 'paciente' }), []);
   const fecharModal = useCallback(() => setModal(null), []);
 
   const addAgendamento = useCallback((dados: NovoAgendamento): Agendamento => {
@@ -128,13 +126,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       agendamentos,
       modal,
       abrirAgendamento,
-      abrirCadastro,
       fecharModal,
       addAgendamento,
       recarregarPacientes,
       restaurarExemplo,
     }),
-    [usuario, perfilId, registrarAvaliacao, registrarEvolucao, pacientes, carregandoPacientes, agendamentos, modal, abrirAgendamento, abrirCadastro, fecharModal, addAgendamento, recarregarPacientes, restaurarExemplo]
+    [usuario, perfilId, registrarAvaliacao, registrarEvolucao, pacientes, carregandoPacientes, agendamentos, modal, abrirAgendamento, fecharModal, addAgendamento, recarregarPacientes, restaurarExemplo]
   );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

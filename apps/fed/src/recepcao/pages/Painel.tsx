@@ -3,8 +3,6 @@ import {
   Activity,
   CalendarPlus,
   CalendarX2,
-  FileText,
-  Pill,
   TriangleAlert,
   UserPlus,
   Users,
@@ -13,9 +11,7 @@ import {
 import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { CAF_LABEL } from '../../compartilhado/data/mockData';
 import {
-  alertasCAF,
   dataLonga,
   fmtDataHoraCurta,
   fmtHora,
@@ -27,7 +23,7 @@ import {
 
 interface StatCardProps {
   rotulo: string;
-  valor: number;
+  valor: number | string;
   detalhe: string;
   icone: LucideIcon;
 }
@@ -46,7 +42,7 @@ function StatCard({ rotulo, valor, detalhe, icone: Icone }: StatCardProps) {
 }
 
 export default function Painel() {
-  const { usuario, hoje, pacientes, agendamentos, abrirAgendamento, abrirCadastro } = useData();
+  const { usuario, hoje, pacientes, agendamentos, abrirAgendamento } = useData();
 
   const nomePaciente = (id: string): string => pacientes.find((p) => p.id === id)?.nome ?? '—';
   const primeiroNome = usuario.primeiroNome;
@@ -62,7 +58,6 @@ export default function Painel() {
     .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
 
   const emCrise = pacientes.filter((p) => p.situacao === 'crise').length;
-  const alertas = alertasCAF(pacientes);
 
   return (
     <>
@@ -80,7 +75,7 @@ export default function Painel() {
         <StatCard rotulo="Atendimentos hoje" valor={atendimentosHoje.length} detalhe={`${realizados} realizados`} icone={Activity} />
         <StatCard rotulo="Faltas (7 dias)" valor={faltas.length} detalhe="aguardando remarcação" icone={CalendarX2} />
         <StatCard rotulo="Pacientes em crise" valor={emCrise} detalhe={`de ${pacientes.length} em acompanhamento`} icone={TriangleAlert} />
-        <StatCard rotulo="Alertas do CAF" valor={alertas.length} detalhe="medicação não retirada / em falta" icone={Pill} />
+        <StatCard rotulo="Alertas do CAF" valor="–" detalhe="CAF ainda não conectado" icone={TriangleAlert} />
       </section>
 
       <div className="painel-grid">
@@ -142,13 +137,9 @@ export default function Painel() {
                 <CalendarPlus size={18} />
                 <span><strong>Novo agendamento</strong><small>Agenda única do CAPS</small></span>
               </button>
-              <button className="quick" onClick={abrirCadastro}>
+              <Link className="quick" to="/ficha-admissao">
                 <UserPlus size={18} />
                 <span><strong>Cadastrar paciente</strong><small>Acolhimento de novo paciente</small></span>
-              </button>
-              <Link className="quick" to="/ficha-admissao">
-                <FileText size={18} />
-                <span><strong>Ficha de admissão</strong><small>Acolhimento inicial CAPS</small></span>
               </Link>
               <Link className="quick" to="/pacientes">
                 <Users size={18} />
@@ -159,21 +150,7 @@ export default function Painel() {
 
           <section className="card">
             <h2 className="card__title">Alertas do CAF</h2>
-            {alertas.length === 0 ? (
-              <p className="empty">Nenhum alerta de medicação.</p>
-            ) : (
-              <ul className="alerts">
-                {alertas.map((a) => (
-                  <li key={`${a.pacienteId}-${a.medicamento}`}>
-                    <div>
-                      <Link to={`/pacientes/${a.pacienteId}`} className="alerts__name">{a.nome}</Link>
-                      <span className="alerts__drug">{a.medicamento}</span>
-                    </div>
-                    <Badge tone={a.status}>{CAF_LABEL[a.status]}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <p className="empty">A integração com o CAF ainda não está disponível.</p>
           </section>
         </div>
       </div>

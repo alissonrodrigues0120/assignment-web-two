@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import Sidebar from './Sidebar';
 import NovoAgendamentoModal from './NovoAgendamentoModal';
-import CadastrarPacienteModal from './CadastrarPacienteModal';
 import { useData } from '../context/DataContext';
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -21,7 +20,6 @@ export default function Layout({ children }: { children: ReactNode }) {
           onClose={fecharModal}
         />
       )}
-      {modal?.tipo === 'paciente' && <CadastrarPacienteModal onClose={fecharModal} />}
     </div>
   );
 }

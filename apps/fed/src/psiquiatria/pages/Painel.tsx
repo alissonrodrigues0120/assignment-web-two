@@ -1,20 +1,17 @@
 import { Link } from 'react-router-dom';
 import {
-  Pill,
   TriangleAlert,
   UserPlus,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
-import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { CAF_LABEL } from '../../compartilhado/data/mockData';
-import { alertasCAF, dataLonga } from '../../compartilhado/utils/format';
+import { dataLonga } from '../../compartilhado/utils/format';
 
 interface StatCardProps {
   rotulo: string;
-  valor: number;
+  valor: number | string;
   detalhe: string;
   icone: LucideIcon;
 }
@@ -33,11 +30,10 @@ function StatCard({ rotulo, valor, detalhe, icone: Icone }: StatCardProps) {
 }
 
 export default function Painel() {
-  const { usuario, hoje, pacientes, abrirCadastro } = useData();
+  const { usuario, hoje, pacientes } = useData();
   const primeiroNome = usuario.primeiroNome;
 
   const emCrise = pacientes.filter((p) => p.situacao === 'crise').length;
-  const alertas = alertasCAF(pacientes);
 
   return (
     <>
@@ -53,7 +49,7 @@ export default function Painel() {
 
       <section className="stats" aria-label="Indicadores">
         <StatCard rotulo="Pacientes em crise" valor={emCrise} detalhe={`de ${pacientes.length} em acompanhamento`} icone={TriangleAlert} />
-        <StatCard rotulo="Alertas do CAF" valor={alertas.length} detalhe="medicação não retirada / em falta" icone={Pill} />
+        <StatCard rotulo="Alertas do CAF" valor="–" detalhe="CAF ainda não conectado" icone={TriangleAlert} />
       </section>
 
       <div className="painel-grid">
@@ -61,10 +57,10 @@ export default function Painel() {
           <section className="card">
             <h2 className="card__title">Ações rápidas</h2>
             <div className="quick-actions">
-              <button className="quick" onClick={abrirCadastro}>
+              <Link className="quick" to="/ficha-admissao">
                 <UserPlus size={18} />
                 <span><strong>Cadastrar paciente</strong><small>Acolhimento de novo paciente</small></span>
-              </button>
+              </Link>
               <Link className="quick" to="/pacientes">
                 <Users size={18} />
                 <span><strong>Ver pacientes</strong><small>Situação, medicação e PTS</small></span>
@@ -76,21 +72,7 @@ export default function Painel() {
         <div className="stack">
           <section className="card">
             <h2 className="card__title">Alertas do CAF</h2>
-            {alertas.length === 0 ? (
-              <p className="empty">Nenhum alerta de medicação.</p>
-            ) : (
-              <ul className="alerts">
-                {alertas.map((a) => (
-                  <li key={`${a.pacienteId}-${a.medicamento}`}>
-                    <div>
-                      <Link to={`/pacientes/${a.pacienteId}`} className="alerts__name">{a.nome}</Link>
-                      <span className="alerts__drug">{a.medicamento}</span>
-                    </div>
-                    <Badge tone={a.status}>{CAF_LABEL[a.status]}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <p className="empty">A integração com o CAF ainda não está disponível.</p>
           </section>
         </div>
       </div>

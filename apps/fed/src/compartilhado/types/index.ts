@@ -142,7 +142,6 @@ export interface OpcoesAgendamento {
 
 export type ModalState =
   | ({ tipo: 'agendamento' } & OpcoesAgendamento)
-  | { tipo: 'paciente' }
   | null;
 
 // ---- Ficha de Admissão (CAPS) ----

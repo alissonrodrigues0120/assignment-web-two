@@ -27,7 +27,7 @@ function calcularIdade(dataNascimento?: string | null): string {
 }
 
 export default function Pacientes() {
-  const { pacientes, carregandoPacientes, abrirCadastro } = useData();
+  const { pacientes, carregandoPacientes } = useData();
   const [filtro, setFiltro] = useState<FiltroSituacao>('todos');
   const [busca, setBusca] = useState('');
 
@@ -66,9 +66,9 @@ export default function Pacientes() {
         title="Pacientes"
         subtitle={`${pacientes.length} pacientes cadastrados`}
         actions={
-          <button className="btn btn--primary" onClick={abrirCadastro}>
+          <Link className="btn btn--primary" to="/ficha-admissao">
             <UserPlus size={16} /> Cadastrar paciente
-          </button>
+          </Link>
         }
       />
 
