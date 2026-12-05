@@ -6,7 +6,8 @@ import RotasRecepcao from './recepcao/Rotas';
 import RotasPsicologia from './psicologia/Rotas';
 import RotasPsiquiatria from './psiquiatria/Rotas';
 import Login from './pages/Login';
-import Cadastro from './pages/Cadastro';
+import CadastroProfissional from './pages/CadastroProfissional';
+import Agendamentos from './pages/Agendamentos';
 import { sessao } from './lib/api';
 
 function ModuloAtivo() {
@@ -34,7 +35,8 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/cadastro" element={<Cadastro />} />
+          <Route path="/profissionais/novo" element={<CadastroProfissional />} />
+          <Route path="/agendamentos" element={<Agendamentos />} />
           <Route path="/*" element={<AppPrincipal />} />
         </Routes>
       </BrowserRouter>

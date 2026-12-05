@@ -54,6 +54,70 @@ export async function login(email: string, senha: string) {
   return r.profissional;
 }
 
+// ---------------------------------------------------------------------------
+// Profissionais (não existe cadastro público: só o admin cria contas)
+// ---------------------------------------------------------------------------
+
+export type PerfilAcesso = 'recepcao' | 'tecnico' | 'coordenacao' | 'admin';
+
+export interface Funcao {
+  id: number;
+  nome: string;
+  atende: boolean;
+}
+
+export interface ProfissionalLista {
+  id: string;
+  nome: string;
+  perfilAcesso: PerfilAcesso;
+  funcao: Funcao;
+}
+
+// GET /auth/me: quem está logado (usado para saber se é admin).
+export const buscarMe = () =>
+  req<{
+    id: string;
+    nome: string;
+    email: string;
+    perfilAcesso: PerfilAcesso;
+    ativo: boolean;
+    funcao: { nome: string };
+  }>('/auth/me');
+
+// GET /profissionais: lista os ativos.
+export const listarProfissionais = () =>
+  req<ProfissionalLista[]>('/profissionais');
+
+// Não há rota só de funções no back: tiramos a lista dos profissionais existentes.
+// Uma função que ainda não tem ninguém não aparece aqui.
+export async function listarFuncoes(): Promise<Funcao[]> {
+  const profissionais = await listarProfissionais();
+  const mapa = new Map<number, Funcao>();
+  for (const p of profissionais) mapa.set(p.funcao.id, p.funcao);
+  return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+// POST /profissionais (exige perfil admin).
+export const criarProfissional = (dados: {
+  nome: string;
+  email: string;
+  senha: string;
+  funcaoId: number;
+  perfilAcesso: PerfilAcesso;
+  registroConselho?: string; // CRP / CRM
+  cns?: string; // 15 dígitos
+}) =>
+  req<{
+    id: string;
+    nome: string;
+    email: string;
+    perfilAcesso: PerfilAcesso;
+    funcao: { nome: string };
+  }>('/profissionais', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
 export interface Origem {
   id: number;
   nome: string;
@@ -82,16 +146,113 @@ export interface PacienteCard {
   dataNascimento?: string | null;
   criadoEm?: string;
   situacao?: string | null; // crise | atencao | estavel (vem de /pacientes/resumo)
-  // Ainda sem rota na API: ficam vazios até a agenda e o CAF serem ligados.
-  proximoAtendimento?: string | null;
+  proximoAtendimento?: string | null; // vem de /agendamentos (agendado ou confirmado)
+  // Ainda sem rota na API: fica vazio até o CAF ser ligado.
   cafStatus?: string | null; // retirado | nao_retirado | em_falta | sem_medicacao
 }
 
-// Junta a lista de pacientes com a situação atual (view de resumo).
+// ---------------------------------------------------------------------------
+// Agendamentos
+// ---------------------------------------------------------------------------
+
+export type StatusAgendamento =
+  | 'agendado'
+  | 'confirmado'
+  | 'realizado'
+  | 'faltou'
+  | 'remarcado'
+  | 'cancelado';
+
+export type CanalContato = 'ligacao' | 'whatsapp' | 'agente_saude' | 'presencial';
+
+export interface Agendamento {
+  id: string; // BigInt do back chega como string
+  dataHora: string;
+  status: StatusAgendamento;
+  motivoFalta?: string | null;
+  contatadoEm?: string | null;
+  canalContato?: CanalContato | null;
+  paciente: { id: string; nome: string; numeroProntuario: string };
+  profissional: { id: string; nome: string };
+  tipo: { id: number; nome: string; duracaoMin: number };
+}
+
+export interface FiltrosAgendamento {
+  pacienteId?: string;
+  profissionalId?: string;
+  status?: StatusAgendamento;
+  dataInicio?: string; // ISO
+  dataFim?: string; // ISO
+  take?: number;
+  skip?: number;
+}
+
+export function listarAgendamentos(filtros: FiltrosAgendamento = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(filtros)) {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  }
+  const query = qs.toString();
+  return req<{ agendamentos: Agendamento[]; total: number }>(
+    `/agendamentos${query ? `?${query}` : ''}`
+  );
+}
+
+export const buscarAgendamento = (id: string) =>
+  req<Agendamento>(`/agendamentos/${id}`);
+
+export const criarAgendamento = (dados: {
+  pacienteId: string;
+  profissionalId: string;
+  tipoId: number;
+  dataHora: string; // ISO
+}) =>
+  req<Agendamento>('/agendamentos', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarStatusAgendamento = (
+  id: string,
+  dados: {
+    status: StatusAgendamento;
+    motivoFalta?: string;
+    contatadoEm?: string;
+    canalContato?: CanalContato;
+  }
+) =>
+  req<Agendamento>(`/agendamentos/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(dados),
+  });
+
+// Mapa pacienteId -> data do próximo atendimento.
+// O back aceita um status por vez, então são duas chamadas.
+export async function carregarProximosAtendimentos() {
+  const dataInicio = new Date().toISOString();
+  const [a, c] = await Promise.all([
+    listarAgendamentos({ status: 'agendado', dataInicio, take: 100 }),
+    listarAgendamentos({ status: 'confirmado', dataInicio, take: 100 }),
+  ]);
+
+  const proximos = new Map<string, string>();
+  for (const ag of [...a.agendamentos, ...c.agendamentos]) {
+    const atual = proximos.get(ag.paciente.id);
+    if (!atual || ag.dataHora < atual) proximos.set(ag.paciente.id, ag.dataHora);
+  }
+  return proximos;
+}
+
+// Lista simples de pacientes (para selects).
+export const listarPacientes = () => req<PacienteCard[]>('/pacientes?take=100');
+
+// Junta a lista de pacientes com a situação atual (view de resumo)
+// e com o próximo atendimento (agenda).
 export async function carregarPacientes(): Promise<PacienteCard[]> {
-  const [lista, resumo] = await Promise.all([
+  const [lista, resumo, proximos] = await Promise.all([
     req<PacienteCard[]>('/pacientes?take=100'),
     req<Record<string, unknown>[]>('/pacientes/resumo').catch(() => []),
+    carregarProximosAtendimentos().catch(() => new Map<string, string>()),
   ]);
 
   const situacoes = new Map<string, string>();
@@ -106,5 +267,6 @@ export async function carregarPacientes(): Promise<PacienteCard[]> {
   return lista.map((p) => ({
     ...p,
     situacao: situacoes.get(`id:${p.id}`) ?? situacoes.get(`nome:${p.nome}`) ?? null,
+    proximoAtendimento: proximos.get(p.id) ?? null,
   }));
 }
