@@ -4,13 +4,17 @@ export type PerfilId = 'recepcao' | 'psicologia' | 'psiquiatria';
 
 export type Situacao = 'crise' | 'atencao' | 'estavel' | 'alta';
 export type CafStatus = 'nao_retirado' | 'falta' | 'retirado';
-export type StatusAgendamento = 'Agendado' | 'Realizado' | 'Faltou' | 'Cancelado';
+// Mesmos valores do enum StatusAgendamento do banco; o rótulo de tela vem de rotuloStatus().
+export type StatusAgendamento =
+  | 'agendado'
+  | 'confirmado'
+  | 'realizado'
+  | 'faltou'
+  | 'remarcado'
+  | 'cancelado';
 
-export type TipoAtendimento =
-  | 'Consulta psicológica'
-  | 'Consulta psiquiátrica'
-  | 'Acolhimento'
-  | 'Enfermagem';
+// Nome do tipo de atendimento, como cadastrado no banco (tabela tipo_atendimento).
+export type TipoAtendimento = string;
 
 export type Origem =
   | 'Demanda espontânea'
@@ -34,21 +38,14 @@ export type BadgeTone =
 
 export interface Usuario {
   id: PerfilId;
+  /** Id do profissional logado (para filtrar "meus atendimentos"). */
+  profissionalId: string;
+  /** Perfil de acesso do banco: recepcao | tecnico | coordenacao | admin. */
+  perfilAcesso: string;
   nome: string;
   primeiroNome: string;
   papel: string;
   inicial: string;
-}
-
-export interface Profissional {
-  id: string;
-  nome: string;
-  funcao: string;
-}
-
-export interface TipoDefinicao {
-  id: TipoAtendimento;
-  profissional: string;
 }
 
 export interface Medicacao {
@@ -88,16 +85,21 @@ export interface Paciente {
   evolucoes?: Evolucao[];
 }
 
+// Agendamento como a tela usa (montado em lib/api.ts a partir da resposta da API).
 export interface Agendamento {
   id: string;
   pacienteId: string;
-  dataHora: string; // ISO local: YYYY-MM-DDTHH:mm
-  profissional: string;
+  pacienteNome: string;
+  pacienteProntuario: string;
+  dataHora: string; // ISO com fuso (UTC), como vem da API
+  profissionalId: string;
+  profissional: string; // nome, para exibição
+  tipoId: number;
+  tipo: TipoAtendimento; // nome, para exibição
+  duracaoMin: number;
   sala: string;
-  tipo: TipoAtendimento;
-  status: StatusAgendamento;
   obs: string;
-  remarcada?: boolean;
+  status: StatusAgendamento;
 }
 
 export interface AlertaCAF {
@@ -112,11 +114,12 @@ export interface AlertaCAF {
 
 export interface NovoAgendamento {
   pacienteId: string;
-  tipo: TipoAtendimento;
-  profissional: string;
-  sala: string;
-  dataHora: string;
-  obs: string;
+  profissionalId: string;
+  tipoId: number;
+  dataHora: string; // ISO com fuso: new Date(...).toISOString()
+  sala?: string;
+  obs?: string;
+  /** Agendamento (falta) que este substitui: passa a ter status "remarcado". */
   remarcaDeId?: string;
 }
 

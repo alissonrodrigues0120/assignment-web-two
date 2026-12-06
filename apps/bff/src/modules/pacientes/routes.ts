@@ -46,9 +46,10 @@ pacientesRouter.get(
   })
 );
 
+// Cadastro de paciente: só recepção (e coordenação/admin). Técnicos editam, mas não cadastram.
 pacientesRouter.post(
   '/acolhimento',
-  exigirPerfil('recepcao', 'tecnico', 'coordenacao', 'admin'),
+  exigirPerfil('recepcao', 'coordenacao', 'admin'),
   asyncHandler(async (req, res) => {
     const input = acolhimentoSchema.parse(req.body);
     const resultado = await registrarAcolhimento(input, req.profissional!.id);

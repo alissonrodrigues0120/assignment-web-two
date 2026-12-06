@@ -4,12 +4,17 @@ import { ChevronLeft, ChevronRight, Clock, Plus, Search, X } from 'lucide-react'
 import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import { PROFISSIONAIS, STATUS_AGENDAMENTO, TIPOS } from '../../compartilhado/data/mockData';
-import { fmtDataHoraCurta, normalizar, toneDoStatus, toneDoTipo } from '../../compartilhado/utils/format';
+import { ApiError } from '../../lib/api';
 import {
-  INTERVALO,
+  STATUS_AGENDAMENTO,
+  fmtDataHoraCurta,
+  normalizar,
+  rotuloStatus,
+  toneDoStatus,
+  toneDoTipo,
+} from '../../compartilhado/utils/format';
+import {
   agruparPorDia,
-  foiCancelado,
   isoLocal,
   montarDia,
   paraData,
@@ -18,7 +23,7 @@ import {
   type HorarioDoDia,
 } from '../../compartilhado/utils/escala';
 import AgendarHorario, { type HorarioEscolhido } from '../components/AgendarHorario';
-import type { Agendamento, NovoAgendamento, Paciente } from '../../compartilhado/types';
+import type { Agendamento, NovoAgendamento } from '../../compartilhado/types';
 
 type Periodo = 'dia' | 'todos';
 
@@ -28,10 +33,6 @@ const PERIODOS: { id: Periodo; rotulo: string }[] = [
 ];
 const POR_PAGINA = 10;
 const SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-
-interface AgendamentoComPaciente extends Agendamento {
-  paciente?: Paciente;
-}
 
 interface CelulaMes {
   iso: string;
@@ -44,7 +45,8 @@ const primeiroDoMes = (iso: string) => `${iso.slice(0, 8)}01`;
 const primeiraMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function Agenda() {
-  const { agendamentos, pacientes, addAgendamento } = useData();
+  const { agendamentos, profissionaisAgenda, tiposAtendimento, carregandoAgenda, erroAgenda, recarregarAgenda, addAgendamento } =
+    useData();
   const navigate = useNavigate();
 
   const hojeIso = isoLocal(new Date());
@@ -61,28 +63,19 @@ export default function Agenda() {
   const [aviso, setAviso] = useState<string | null>(null);
   const calendarioRef = useRef<HTMLElement>(null);
 
-  const comPaciente = useMemo<AgendamentoComPaciente[]>(
-    () =>
-      agendamentos.map((a): AgendamentoComPaciente => ({
-        ...a,
-        paciente: pacientes.find((p) => p.id === a.pacienteId),
-      })),
-    [agendamentos, pacientes]
-  );
-
-  const porDia = useMemo(() => agruparPorDia(comPaciente), [comPaciente]);
+  const porDia = useMemo(() => agruparPorDia(agendamentos), [agendamentos]);
 
   // Dia selecionado: horários, profissional de cada horário e situação de cada vaga.
   const diaMontado = useMemo(
-    () => montarDia(dia, porDia.get(dia) ?? [], new Date()),
-    [dia, porDia]
+    () => montarDia(dia, porDia.get(dia) ?? [], new Date(), profissionaisAgenda),
+    [dia, porDia, profissionaisAgenda]
   );
 
   // O filtro de profissional também vale para os horários do dia.
-  const horarios = useMemo<HorarioDoDia<AgendamentoComPaciente>[]>(
+  const horarios = useMemo<HorarioDoDia<Agendamento>[]>(
     () =>
       diaMontado.horarios
-        .map((h) => ({ ...h, vagas: h.vagas.filter((v) => !profissional || v.profissional === profissional) }))
+        .map((h) => ({ ...h, vagas: h.vagas.filter((v) => !profissional || v.profissionalId === profissional) }))
         .filter((h) => h.vagas.length > 0),
     [diaMontado, profissional]
   );
@@ -98,28 +91,28 @@ export default function Agenda() {
     for (let i = 0; i < primeiro.getDay(); i++) lista.push(null);
     for (let numero = 1; numero <= total; numero++) {
       const iso = isoLocal(new Date(ano, m, numero));
-      const r = resumir(montarDia(iso, porDia.get(iso) ?? [], agora).horarios);
+      const r = resumir(montarDia(iso, porDia.get(iso) ?? [], agora, profissionaisAgenda).horarios);
       lista.push({ iso, numero, expediente: r.total > 0, disponivel: r.livres > 0 });
     }
     return lista;
-  }, [mes, porDia]);
+  }, [mes, porDia, profissionaisAgenda]);
 
-  const filtrados = useMemo<AgendamentoComPaciente[]>(() => {
+  const filtrados = useMemo<Agendamento[]>(() => {
     const q = normalizar(busca.trim());
-    const base = periodo === 'todos' ? comPaciente : porDia.get(dia) ?? [];
+    const base = periodo === 'todos' ? agendamentos : porDia.get(dia) ?? [];
 
     return base
       .filter((a) => {
-        if (profissional && a.profissional !== profissional) return false;
-        if (tipo && a.tipo !== tipo) return false;
+        if (profissional && a.profissionalId !== profissional) return false;
+        if (tipo && String(a.tipoId) !== tipo) return false;
         if (status && a.status !== status) return false;
-        if (q && !normalizar(`${a.paciente?.nome ?? ''} ${a.paciente?.codigo ?? ''}`).includes(q)) return false;
+        if (q && !normalizar(`${a.pacienteNome} ${a.pacienteProntuario}`).includes(q)) return false;
         return true;
       })
       .sort((a, b) =>
         periodo === 'todos' ? b.dataHora.localeCompare(a.dataHora) : a.dataHora.localeCompare(b.dataHora)
       );
-  }, [comPaciente, porDia, dia, periodo, busca, profissional, tipo, status]);
+  }, [agendamentos, porDia, dia, periodo, busca, profissional, tipo, status]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const paginaAtual = Math.min(pagina, totalPaginas);
@@ -149,29 +142,24 @@ export default function Agenda() {
     setPagina(1);
   };
 
-  // Última checagem antes de gravar: o horário não pode ter sido ocupado nesse meio tempo.
-  const confirmarAgendamento = (dados: NovoAgendamento): string | null => {
+  // A API faz a checagem final (escala, função, conflito do profissional e do paciente).
+  const confirmarAgendamento = async (dados: NovoAgendamento): Promise<string | null> => {
     if (!horarioEscolhido) return 'Escolha um horário.';
-    const { dia: diaEscolhido, minutos, profissional: prof } = horarioEscolhido;
-
-    const nesteHorario = (porDia.get(diaEscolhido) ?? []).filter((a) => {
-      if (foiCancelado(a.status)) return false;
-      const d = new Date(a.dataHora);
-      const min = d.getHours() * 60 + d.getMinutes();
-      return min >= minutos && min < minutos + INTERVALO;
-    });
-    if (nesteHorario.some((a) => a.profissional === prof)) {
-      return 'Esse horário acabou de ser preenchido. Escolha outro.';
+    try {
+      const novo = await addAgendamento(dados);
+      setAviso(
+        `${novo.pacienteNome} agendado(a) para ${rotuloHora(horarioEscolhido.minutos)} com ${novo.profissional}.`
+      );
+      setHorarioEscolhido(null);
+      return null;
+    } catch (err) {
+      if (err instanceof ApiError) {
+        // Conflito: alguém ocupou o horário nesse meio tempo; atualiza a grade.
+        if (err.status === 409) recarregarAgenda();
+        return err.message;
+      }
+      return 'Não foi possível agendar. Tente novamente.';
     }
-    if (nesteHorario.some((a) => a.pacienteId === dados.pacienteId)) {
-      return 'Esse paciente já tem um atendimento neste horário.';
-    }
-
-    addAgendamento(dados);
-    const nome = pacientes.find((p) => p.id === dados.pacienteId)?.nome ?? 'Paciente';
-    setAviso(`${nome} agendado(a) para ${rotuloHora(minutos)} com ${prof}.`);
-    setHorarioEscolhido(null);
-    return null;
   };
 
   const irParaHoje = () => {
@@ -191,6 +179,13 @@ export default function Agenda() {
          </>
         }
       />
+
+      {erroAgenda && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span>{erroAgenda}</span>
+          <button type="button" className="btn btn--small" onClick={recarregarAgenda}>Tentar novamente</button>
+        </div>
+      )}
 
       {aviso && (
         <div
@@ -279,7 +274,9 @@ export default function Agenda() {
           {/* 2. Escolha o horário (o profissional é o do horário) */}
           <div>
             <h2 className="text-base font-semibold text-[#124d42]">{tituloDia}</h2>
-            {horarios.length > 0 ? (
+            {carregandoAgenda ? (
+              <p className="text-sm text-[#3f6358]">Carregando agenda…</p>
+            ) : horarios.length > 0 ? (
               <p className="text-sm text-[#3f6358]">
                 {resumo.ocupados} de {resumo.total} horários preenchidos · {resumo.livres} livres
                 {resumo.faltas > 0 && ` · ${resumo.faltas} falta${resumo.faltas === 1 ? '' : 's'}`}
@@ -322,7 +319,7 @@ export default function Agenda() {
                           {h.vagas.map((v) => {
                             const a = v.agendamentos[0];
                             return (
-                              <div key={v.profissional} className="text-xs">
+                              <div key={v.profissionalId} className="text-xs">
                                 <p className={v.situacao === 'passado' ? 'text-[#9bb3aa]' : 'text-[#3f6358]'}>
                                   {v.profissional}
                                 </p>
@@ -333,9 +330,9 @@ export default function Agenda() {
                                     className={`mt-0.5 block max-w-full truncate text-left text-sm font-medium hover:underline ${
                                       v.situacao === 'falta' ? 'text-red-800' : 'text-[#12332c]'
                                     }`}
-                                    title={`${a.paciente?.nome ?? '—'} · ${a.tipo} · ${a.status}`}
+                                    title={`${a.pacienteNome} · ${a.tipo} · ${rotuloStatus(a.status)}`}
                                   >
-                                    {a.paciente?.nome ?? '—'}
+                                    {a.pacienteNome}
                                     {v.situacao === 'falta' && ' · Faltou'}
                                     {v.agendamentos.length > 1 && ` (+${v.agendamentos.length - 1})`}
                                   </button>
@@ -346,7 +343,12 @@ export default function Agenda() {
                                     type="button"
                                     onClick={() => {
                                       setAviso(null);
-                                      setHorarioEscolhido({ dia, minutos: h.minutos, profissional: v.profissional });
+                                      setHorarioEscolhido({
+                                        dia,
+                                        minutos: h.minutos,
+                                        profissionalId: v.profissionalId,
+                                        profissional: v.profissional,
+                                      });
                                     }}
                                     aria-label={`Agendar ${h.rotulo} com ${v.profissional}`}
                                     className="mt-0.5 inline-flex items-center gap-1 text-sm font-medium text-[#2b8a6c] hover:underline"
@@ -391,7 +393,7 @@ export default function Agenda() {
         <label className="search search--grow">
           <Search size={16} />
           <input
-            placeholder="Buscar paciente ou código"
+            placeholder="Buscar paciente ou prontuário"
             value={busca}
             onChange={comReset(setBusca)}
           />
@@ -399,15 +401,15 @@ export default function Agenda() {
 
         <select aria-label="Profissional" value={profissional} onChange={comReset(setProfissional)}>
           <option value="">Todos os profissionais</option>
-          {PROFISSIONAIS.map((p) => <option key={p.id}>{p.nome}</option>)}
+          {profissionaisAgenda.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
         </select>
         <select aria-label="Tipo de atendimento" value={tipo} onChange={comReset(setTipo)}>
           <option value="">Todos os tipos</option>
-          {TIPOS.map((t) => <option key={t.id}>{t.id}</option>)}
+          {tiposAtendimento.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
         </select>
         <select aria-label="Status" value={status} onChange={comReset(setStatus)}>
           <option value="">Todos os status</option>
-          {STATUS_AGENDAMENTO.map((s) => <option key={s}>{s}</option>)}
+          {STATUS_AGENDAMENTO.map((s) => <option key={s.valor} value={s.valor}>{s.rotulo}</option>)}
         </select>
       </section>
 
@@ -433,14 +435,14 @@ export default function Agenda() {
                 visiveis.map((a) => (
                   <tr key={a.id} onClick={() => navigate(`/pacientes/${a.pacienteId}`)} className="is-clickable">
                     <td>
-                      <strong>{a.paciente?.nome ?? '—'}</strong>
-                      <span className="table__sub">{a.paciente?.codigo}</span>
+                      <strong>{a.pacienteNome}</strong>
+                      <span className="table__sub">{a.pacienteProntuario}</span>
                     </td>
                     <td className="mono">{fmtDataHoraCurta(a.dataHora)}</td>
                     <td>{a.profissional}</td>
                     <td>{a.sala}</td>
                     <td><Badge tone={toneDoTipo(a.tipo)}>{a.tipo}</Badge></td>
-                    <td><Badge tone={toneDoStatus(a.status)}>{a.status}</Badge></td>
+                    <td><Badge tone={toneDoStatus(a.status)}>{rotuloStatus(a.status)}</Badge></td>
                   </tr>
                 ))
               )}

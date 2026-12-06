@@ -8,6 +8,7 @@ import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
 import type { Situacao } from '../../compartilhado/types';
+import { fmtTelefone } from '../../compartilhado/utils/format';
 
 interface CampoProps {
   rotulo: string;
@@ -94,7 +95,7 @@ export default function PacienteDetalhe() {
                   : '–'}
               </Campo>
               <Campo rotulo="Cartão SUS" mono>{paciente.cns ?? '–'}</Campo>
-              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone ?? '–'}</Campo>
+              <Campo rotulo="Telefone / WhatsApp">{fmtTelefone(paciente.telefone)}</Campo>
               <Campo rotulo="Como chegou">{paciente.admissoes[0]?.origem.nome ?? '–'}</Campo>
             </div>
           </section>

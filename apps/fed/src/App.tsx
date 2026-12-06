@@ -18,17 +18,26 @@ function ModuloAtivo() {
   return <RotasPsiquiatria />;
 }
 
+// Cadastro de paciente é só da recepção (admin e coordenação usam o módulo da recepção).
+function SoRecepcao({ children }: { children: ReactNode }) {
+  const { perfilId } = useData();
+  if (perfilId !== 'recepcao') return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
 function AppPrincipal({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const logado = !!sessao.token();
-  if (!logado && pathname !== '/login') return <Navigate to="/login" replace />;
 
+  // Hooks antes de qualquer return condicional (regra dos hooks do React).
   useEffect(() => {
     const redirecionar = () => navigate('/login', { replace: true });
     window.addEventListener('caps:sessao-expirada', redirecionar);
     return () => window.removeEventListener('caps:sessao-expirada', redirecionar);
   }, [navigate]);
+
+  if (!logado && pathname !== '/login') return <Navigate to="/login" replace />;
 
   return <Layout>{children}</Layout>;
 }
@@ -41,7 +50,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route
             path="/ficha-admissao"
-            element={<AppPrincipal><FichaAdmissao /></AppPrincipal>}
+            element={<AppPrincipal><SoRecepcao><FichaAdmissao /></SoRecepcao></AppPrincipal>}
           />
           <Route
             path="/pacientes/:id/editar"

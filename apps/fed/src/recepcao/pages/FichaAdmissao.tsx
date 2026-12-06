@@ -48,6 +48,14 @@ interface MedicamentoForm {
   ativo: boolean;
 }
 
+// Responsáveis além do principal não aparecem na tela; são reenviados na edição
+// porque o PATCH substitui a lista inteira.
+interface ResponsavelForm {
+  nome: string;
+  parentesco?: string;
+  telefone?: string;
+}
+
 interface Form {
   numeroProntuario: string;
   dataAdmissao: string;
@@ -78,11 +86,15 @@ interface Form {
   abortos: string;
   respNome: string;
   respTelefone: string;
+  respParentesco: string;
+  responsaveisExtras: ResponsavelForm[];
   profissao: string;
   situacaoOcupacional: string;
   rendaFamiliar: string;
   rendas: string[];
   rendaOutros: string;
+  // Descrição das rendas que não são "Outros" (sem campo na tela), por tipo.
+  rendasDescricao: Record<string, string>;
   resideCom: string;
   queixaPrincipal: string;
   origemId: string;
@@ -128,11 +140,14 @@ const criarInicial = (): Form => ({
   abortos: '',
   respNome: '',
   respTelefone: '',
+  respParentesco: '',
+  responsaveisExtras: [],
   profissao: '',
   situacaoOcupacional: '',
   rendaFamiliar: '',
   rendas: [],
   rendaOutros: '',
+  rendasDescricao: {},
   resideCom: '',
   queixaPrincipal: '',
   origemId: '',
@@ -352,9 +367,9 @@ function separarFiliacao(filiacao?: string | null) {
   return { nomeMae: mae, nomePai: pai };
 }
 
-function generoDeIdentidade(valor?: string | null) {
+function generoDeIdentidade(valor?: string | null, descricao?: string | null) {
   if (!valor) return { genero: '', trans: false, generoOutro: '' };
-  if (valor === 'outro') return { genero: 'outro', trans: false, generoOutro: '' };
+  if (valor === 'outro') return { genero: 'outro', trans: false, generoOutro: descricao ?? '' };
   const [genero, variante] = valor.split('_');
   return { genero, trans: variante === 'trans', generoOutro: '' };
 }
@@ -363,7 +378,10 @@ function formDePaciente(paciente: PacienteDetalhe): Form {
   const inicial = criarInicial();
   const admissao = paciente.admissoes?.[0];
   const filiacao = separarFiliacao(paciente.filiacao);
-  const genero = generoDeIdentidade(paciente.identidadeGenero);
+  const genero = generoDeIdentidade(
+    paciente.identidadeGenero,
+    paciente.identidadeGeneroDescricao
+  );
   const responsavel =
     paciente.responsaveis?.find((item) => item.principal) ??
     paciente.responsaveis?.[0];
@@ -375,8 +393,8 @@ function formDePaciente(paciente: PacienteDetalhe): Form {
     dataAdmissao: admissao?.dataAdmissao
       ? admissao.dataAdmissao.slice(0, 10)
       : inicial.dataAdmissao,
-    cns: somenteDigitos(paciente.cns ?? ''),
-    cpf: somenteDigitos(paciente.cpf ?? ''),
+    cns: mascaraCns(paciente.cns ?? ''),
+    cpf: mascaraCpf(paciente.cpf ?? ''),
     nome: paciente.nome ?? '',
     nomeSocial: paciente.nomeSocial ?? '',
     dataNascimento: paciente.dataNascimento?.slice(0, 10) ?? '',
@@ -407,12 +425,25 @@ function formDePaciente(paciente: PacienteDetalhe): Form {
     respTelefone: responsavel?.telefone
       ? mascaraTelefone(responsavel.telefone)
       : '',
+    respParentesco: responsavel?.parentesco ?? '',
+    responsaveisExtras: (paciente.responsaveis ?? [])
+      .filter((item) => item !== responsavel)
+      .map((item) => ({
+        nome: item.nome,
+        parentesco: item.parentesco ?? undefined,
+        telefone: item.telefone ?? undefined,
+      })),
     profissao: paciente.profissao ?? '',
     situacaoOcupacional: paciente.situacaoOcupacional ?? '',
     rendaFamiliar: formatarMoeda(paciente.rendaFamiliar),
     rendas: outrasRendas.map((item) => item.tipo),
     rendaOutros:
       outrasRendas.find((item) => item.tipo === 'OUTROS')?.descricao ?? '',
+    rendasDescricao: Object.fromEntries(
+      outrasRendas
+        .filter((item) => item.tipo !== 'OUTROS' && item.descricao)
+        .map((item) => [item.tipo, item.descricao as string])
+    ),
     resideCom: paciente.resideCom ?? '',
     queixaPrincipal: admissao?.queixaPrincipal ?? '',
     origemId: admissao?.origemId != null ? String(admissao.origemId) : '',
@@ -443,6 +474,33 @@ function formDePaciente(paciente: PacienteDetalhe): Form {
     })),
   };
 }
+
+// A API responde 409 com os campos únicos violados (formato varia conforme o Prisma:
+// lista de campos ou nome da constraint), então a busca é feita no texto.
+const CAMPOS_UNICOS: [keyof Form, RegExp, string][] = [
+  ['cpf', /cpf/i, 'Já existe um paciente cadastrado com este CPF.'],
+  ['cns', /cns/i, 'Já existe um paciente cadastrado com este CNS.'],
+  ['numeroProntuario', /prontuario/i, 'Já existe um paciente com este nº de prontuário.'],
+];
+
+function camposDuplicados(detalhes: unknown): { erros: Erros; mensagem: string } {
+  const texto = JSON.stringify(detalhes ?? '');
+  const erros: Erros = {};
+  for (const [campo, padrao, mensagem] of CAMPOS_UNICOS) {
+    if (padrao.test(texto)) erros[campo] = mensagem;
+  }
+  const mensagens = Object.values(erros);
+  return {
+    erros,
+    mensagem:
+      mensagens.length > 0
+        ? mensagens.join(' ')
+        : 'Já existe um paciente cadastrado com este CPF, CNS ou nº de prontuário.',
+  };
+}
+
+// Gestações/partos/abortos: escondidos só para homem cis (homem trans pode ter gestado).
+const temHistoricoObstetrico = (f: Form) => f.genero !== 'homem' || f.trans;
 
 // A ordem em que os erros são inseridos segue a ordem dos campos na tela
 // (o primeiro erro é o campo que recebe o foco ao tentar salvar).
@@ -493,7 +551,7 @@ function validar(
     if (q === undefined || q < 1) e.qtdFilhos = 'Informe quantos filhos (mínimo 1).';
   }
 
-  if (f.genero !== 'homem') {
+  if (temHistoricoObstetrico(f)) {
     const g = inteiro(f.gestacoes);
     const p = inteiro(f.partos) ?? 0;
     const a = inteiro(f.abortos) ?? 0;
@@ -686,6 +744,8 @@ export default function FichaAdmissao() {
   const [tocados, setTocados] = useState<Partial<Record<keyof Form, boolean>>>({});
   const [tentou, setTentou] = useState(false);
   const [erroApi, setErroApi] = useState<string | null>(null);
+  // Erros vindos do servidor (ex.: CPF/CNS já cadastrado), somem quando o campo é editado.
+  const [errosServidor, setErrosServidor] = useState<Erros>({});
   const [enviando, setEnviando] = useState(false);
   const [salvo, setSalvo] = useState<PacienteCriado | null>(null);
   const [carregandoEdicao, setCarregandoEdicao] = useState(editando);
@@ -784,12 +844,13 @@ export default function FichaAdmissao() {
   // "Outro" pede para escrever qual é o encaminhamento (usa o mesmo campo do documento).
   const ehOutro = /^outros?$/i.test(origemSelecionada?.nome.trim() ?? '');
   const mostraDoc = exigeDoc || ehOutro;
-  const mostraObstetrico = f.genero !== 'homem';
+  const mostraObstetrico = temHistoricoObstetrico(f);
   const temConjuge = f.estadoCivil === 'casado' || f.estadoCivil === 'uniao_consensual';
 
   const erros = validar(f, origemSelecionada, dataBase, editando);
   const listaErros = Object.entries(erros) as [keyof Form, string][];
-  const erroDe = (k: keyof Form) => (erros[k] && (tentou || tocados[k]) ? erros[k] : undefined);
+  const erroDe = (k: keyof Form) =>
+    erros[k] && (tentou || tocados[k]) ? erros[k] : errosServidor[k];
 
   const bind = (k: Chave) => ({
     id: `f-${k}`,
@@ -799,6 +860,13 @@ export default function FichaAdmissao() {
     onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
       const mascara = mascaras[k];
       up(k, mascara ? mascara(e.target.value) : e.target.value);
+      if (errosServidor[k]) {
+        setErrosServidor((p) => {
+          const resto = { ...p };
+          delete resto[k];
+          return resto;
+        });
+      }
     },
     onBlur: () => setTocados((p) => (p[k] ? p : { ...p, [k]: true })),
     'aria-invalid': erroDe(k) ? (true as const) : undefined,
@@ -810,6 +878,7 @@ export default function FichaAdmissao() {
     setTocados({});
     setTentou(false);
     setErroApi(null);
+    setErrosServidor({});
   }
 
   function limpar() {
@@ -829,6 +898,7 @@ export default function FichaAdmissao() {
 
     setTentou(true);
     setErroApi(null);
+    setErrosServidor({});
 
     if (listaErros.length > 0 || !origemSelecionada) {
       focarCampo(listaErros[0]?.[0] ?? 'origemId');
@@ -866,16 +936,17 @@ export default function FichaAdmissao() {
             .join('; ') || undefined
         ),
         identidadeGenero: opcional(identidadeGenero),
+        identidadeGeneroDescricao:
+          f.genero === 'outro' ? opcional(t(f.generoOutro)) : opcional(undefined),
         etniaCor: opcional(t(f.etniaCor)),
         endereco: opcional(t(f.endereco)),
         bairro: opcional(t(f.bairro)),
         cidade: opcional(t(f.cidade)),
         uf: opcional(t(f.uf.toUpperCase())),
-        telefone: opcional(t(f.telefone)),
-        escolaridadeNivel:
-          f.escolaridadeNivel === 'NE'
-            ? opcional(undefined)
-            : opcional(t(f.escolaridadeNivel)),
+        // Telefones vão só com dígitos (como CPF/CNS); a máscara é só de exibição.
+        telefone: opcional(digitos(f.telefone)),
+        // "NE" (não estudou) é salvo como valor próprio e não tem situação.
+        escolaridadeNivel: opcional(t(f.escolaridadeNivel)),
         escolaridadeSituacao:
           f.escolaridadeNivel === 'NE'
             ? opcional(undefined)
@@ -892,15 +963,27 @@ export default function FichaAdmissao() {
           : opcional(undefined),
         partos: mostraObstetrico ? opcional(inteiro(f.partos)) : opcional(undefined),
         abortos: mostraObstetrico ? opcional(inteiro(f.abortos)) : opcional(undefined),
-        responsaveis: f.respNome.trim()
-          ? [{ nome: f.respNome.trim(), telefone: t(f.respTelefone), principal: true }]
-          : [],
+        // O responsável da tela é o principal; os demais são reenviados sem alteração.
+        responsaveis: [
+          ...(f.respNome.trim()
+            ? [
+                {
+                  nome: f.respNome.trim(),
+                  parentesco: t(f.respParentesco),
+                  telefone: digitos(f.respTelefone),
+                  principal: true,
+                },
+              ]
+            : []),
+          ...f.responsaveisExtras.map((item) => ({ ...item, principal: false })),
+        ],
         profissao: opcional(t(f.profissao)),
         situacaoOcupacional: opcional(t(f.situacaoOcupacional)),
         rendaFamiliar: opcional(moeda(f.rendaFamiliar)),
         outrasRendas: f.rendas.map((tipo) => ({
           tipo,
-          descricao: tipo === 'OUTROS' ? opcional(t(f.rendaOutros)) : undefined,
+          descricao:
+            tipo === 'OUTROS' ? opcional(t(f.rendaOutros)) : t(f.rendasDescricao[tipo] ?? ''),
         })),
         resideCom: opcional(t(f.resideCom)),
         queixaPrincipal: opcional(t(f.queixaPrincipal)),
@@ -940,10 +1023,23 @@ export default function FichaAdmissao() {
         recarregarPacientes();
       } else {
         setSalvo(await registrarAcolhimento(payload));
+        // Atualiza a lista do DataContext para o paciente novo aparecer sem F5.
+        recarregarPacientes();
       }
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setErroApi(err instanceof ApiError ? err.message : 'Erro ao salvar. Tente novamente.');
+      if (err instanceof ApiError && err.status === 409) {
+        const duplicados = camposDuplicados(err.detalhes);
+        setErrosServidor(duplicados.erros);
+        setErroApi(duplicados.mensagem);
+        const primeiro = Object.keys(duplicados.erros)[0];
+        if (primeiro) {
+          focarCampo(primeiro);
+          return;
+        }
+      } else {
+        setErroApi(err instanceof ApiError ? err.message : 'Erro ao salvar. Tente novamente.');
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setEnviando(false);

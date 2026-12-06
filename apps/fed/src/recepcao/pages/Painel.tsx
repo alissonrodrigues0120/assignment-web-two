@@ -17,6 +17,7 @@ import {
   fmtHora,
   inicioDoDia,
   mesmoDia,
+  rotuloStatus,
   somarDias,
   toneDoStatus,
 } from '../../compartilhado/utils/format';
@@ -44,17 +45,17 @@ function StatCard({ rotulo, valor, detalhe, icone: Icone }: StatCardProps) {
 export default function Painel() {
   const { usuario, hoje, pacientes, agendamentos, abrirAgendamento } = useData();
 
-  const nomePaciente = (id: string): string => pacientes.find((p) => p.id === id)?.nome ?? '—';
   const primeiroNome = usuario.primeiroNome;
 
   const atendimentosHoje = agendamentos
     .filter((a) => mesmoDia(new Date(a.dataHora), hoje))
     .sort((a, b) => a.dataHora.localeCompare(b.dataHora));
-  const realizados = atendimentosHoje.filter((a) => a.status === 'Realizado').length;
+  const realizados = atendimentosHoje.filter((a) => a.status === 'realizado').length;
 
   const limite = inicioDoDia(somarDias(hoje, -7));
   const faltas = agendamentos
-    .filter((a) => a.status === 'Faltou' && !a.remarcada && new Date(a.dataHora) >= limite)
+    // Faltas já remarcadas mudam de status ("remarcado") e saem desta lista.
+    .filter((a) => a.status === 'faltou' && new Date(a.dataHora) >= limite)
     .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
 
   const emCrise = pacientes.filter((p) => p.situacao === 'crise').length;
@@ -93,10 +94,10 @@ export default function Painel() {
                   <li key={a.id} className="list__row">
                     <span className="mono">{fmtHora(a.dataHora)}</span>
                     <Link to={`/pacientes/${a.pacienteId}`} className="list__main">
-                      {nomePaciente(a.pacienteId)}
+                      {a.pacienteNome}
                     </Link>
                     <span className="muted">{a.profissional}</span>
-                    <Badge tone={toneDoStatus(a.status)}>{a.status}</Badge>
+                    <Badge tone={toneDoStatus(a.status)}>{rotuloStatus(a.status)}</Badge>
                   </li>
                 ))}
               </ul>
@@ -114,7 +115,7 @@ export default function Painel() {
                   <li key={a.id} className="list__row">
                     <span className="mono">{fmtDataHoraCurta(a.dataHora)}</span>
                     <Link to={`/pacientes/${a.pacienteId}`} className="list__main">
-                      {nomePaciente(a.pacienteId)}
+                      {a.pacienteNome}
                     </Link>
                     <button
                       className="btn btn--small"

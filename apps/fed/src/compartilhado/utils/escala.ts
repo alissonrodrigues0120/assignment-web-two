@@ -1,21 +1,18 @@
-import { PROFISSIONAIS } from '../data/mockData';
 import { normalizar } from './format';
+
+// Grade da agenda (visão geral do dia): blocos de INTERVALO minutos montados a
+// partir da escala semanal de cada profissional, que vem da API
+// (GET /profissionais?atende=true). A checagem final de disponibilidade para um
+// tipo de atendimento (com a duração dele) é feita pela API em /agendamentos/horarios.
 
 export const INTERVALO = 30;
 
-export interface TurnoEscala {
-  dias: number[];
-  inicio: string;
-  fim: string;
-  profissional: string;
+/** Profissional com escala semanal, como vem de GET /profissionais. */
+export interface ProfissionalComEscala {
+  id: string;
+  nome: string;
+  turnos: { diaSemana: number; inicio: string; fim: string }[];
 }
-
-const ESCALA: TurnoEscala[] = [
-  { dias: [1, 2, 3, 4, 5], inicio: '08:00', fim: '12:00', profissional: 'Dra. Helena Costa' },
-  { dias: [1, 2, 3, 4, 5], inicio: '13:00', fim: '17:00', profissional: 'João Psicólogo' },
-  { dias: [1, 3, 5], inicio: '12:00', fim: '12:30', profissional: 'Dr. Álisson Moura' },
-  { dias: [2, 4], inicio: '12:00', fim: '12:30', profissional: 'Camila Freitas' },
-];
 
 export const isoLocal = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -30,46 +27,53 @@ const minutosDe = (hhmm: string) => {
   return h * 60 + m;
 };
 
+/** Instante (Date) de um dia "AAAA-MM-DD" + minutos, na hora local do navegador. */
+export const instanteDe = (diaIso: string, minutos: number) => {
+  const d = paraData(diaIso);
+  d.setHours(Math.floor(minutos / 60), minutos % 60, 0, 0);
+  return d;
+};
+
 export const foiCancelado = (status: string) => normalizar(status).includes('cancel');
 export const foiFalta = (status: string) => normalizar(status).includes('falt');
+// Cancelado e remarcado liberam o horário (o atendimento não acontece ali).
+const liberaHorario = (status: string) => foiCancelado(status) || normalizar(status) === 'remarcado';
 
-const ESCALA_EFETIVA: TurnoEscala[] = (() => {
-  const validos = ESCALA.filter((t) => PROFISSIONAIS.some((p) => p.nome === t.profissional));
-  if (validos.length > 0) return validos;
-  return PROFISSIONAIS.flatMap((p) => [
-    { dias: [1, 2, 3, 4, 5], inicio: '08:00', fim: '12:00', profissional: p.nome },
-    { dias: [1, 2, 3, 4, 5], inicio: '13:00', fim: '17:00', profissional: p.nome },
-  ]);
-})();
-
-export function horariosDoDia(diaIso: string): { minutos: number; profissionais: string[] }[] {
+export function horariosDoDia(
+  diaIso: string,
+  profissionais: ProfissionalComEscala[]
+): { minutos: number; profissionais: ProfissionalComEscala[] }[] {
   const diaSemana = paraData(diaIso).getDay();
-  const mapa = new Map<number, string[]>();
+  const mapa = new Map<number, ProfissionalComEscala[]>();
 
-  for (const turno of ESCALA_EFETIVA) {
-    if (!turno.dias.includes(diaSemana)) continue;
-    const fim = minutosDe(turno.fim);
-    for (let m = minutosDe(turno.inicio); m + INTERVALO <= fim; m += INTERVALO) {
-      const lista = mapa.get(m) ?? [];
-      if (!lista.includes(turno.profissional)) lista.push(turno.profissional);
-      mapa.set(m, lista);
+  for (const prof of profissionais) {
+    for (const turno of prof.turnos) {
+      if (turno.diaSemana !== diaSemana) continue;
+      const fim = minutosDe(turno.fim);
+      for (let m = minutosDe(turno.inicio); m + INTERVALO <= fim; m += INTERVALO) {
+        const lista = mapa.get(m) ?? [];
+        if (!lista.some((p) => p.id === prof.id)) lista.push(prof);
+        mapa.set(m, lista);
+      }
     }
   }
 
   return Array.from(mapa.entries())
     .sort((a, b) => a[0] - b[0])
-    .map(([minutos, profissionais]) => ({ minutos, profissionais }));
+    .map(([minutos, lista]) => ({ minutos, profissionais: lista }));
 }
 
 export interface AgendamentoBasico {
   dataHora: string;
-  profissional: string;
+  profissionalId: string;
   status: string;
+  duracaoMin: number;
 }
 
 export type SituacaoVaga = 'livre' | 'ocupado' | 'falta' | 'passado';
 
 export interface Vaga<T> {
+  profissionalId: string;
   profissional: string;
   agendamentos: T[];
   situacao: SituacaoVaga;
@@ -100,13 +104,15 @@ export function agruparPorDia<T extends { dataHora: string }>(lista: T[]): Map<s
 export function montarDia<T extends AgendamentoBasico>(
   diaIso: string,
   doDia: T[],
-  agora: Date
+  agora: Date,
+  profissionais: ProfissionalComEscala[]
 ): DiaMontado<T> {
-  const horarios: HorarioDoDia<T>[] = horariosDoDia(diaIso).map((h) => ({
+  const horarios: HorarioDoDia<T>[] = horariosDoDia(diaIso, profissionais).map((h) => ({
     minutos: h.minutos,
     rotulo: rotuloHora(h.minutos),
-    vagas: h.profissionais.map((profissional) => ({
-      profissional,
+    vagas: h.profissionais.map((p) => ({
+      profissionalId: p.id,
+      profissional: p.nome,
       agendamentos: [] as T[],
       situacao: 'livre' as SituacaoVaga,
     })),
@@ -114,21 +120,25 @@ export function montarDia<T extends AgendamentoBasico>(
 
   let foraDaEscala = 0;
   for (const a of doDia) {
-    if (foiCancelado(a.status)) continue;
+    if (liberaHorario(a.status)) continue;
     const d = new Date(a.dataHora);
-    const min = d.getHours() * 60 + d.getMinutes();
-    const horario = horarios.find((h) => min >= h.minutos && min < h.minutos + INTERVALO);
-    const vaga = horario?.vagas.find((v) => v.profissional === a.profissional);
-    if (!vaga) {
-      foraDaEscala++;
-      continue;
+    const inicio = d.getHours() * 60 + d.getMinutes();
+    const fim = inicio + Math.max(a.duracaoMin, 1);
+    // Ocupa todos os blocos que o atendimento cobre (ex.: 50 min ocupa 2 blocos de 30).
+    let encaixou = false;
+    for (const h of horarios) {
+      if (h.minutos >= fim || h.minutos + INTERVALO <= inicio) continue;
+      const vaga = h.vagas.find((v) => v.profissionalId === a.profissionalId);
+      if (vaga) {
+        vaga.agendamentos.push(a);
+        encaixou = true;
+      }
     }
-    vaga.agendamentos.push(a);
+    if (!encaixou) foraDaEscala++;
   }
 
   for (const h of horarios) {
-    const inicio = paraData(diaIso);
-    inicio.setHours(Math.floor(h.minutos / 60), h.minutos % 60, 0, 0);
+    const inicio = instanteDe(diaIso, h.minutos);
     for (const v of h.vagas) {
       if (v.agendamentos.length > 0) {
         v.situacao = v.agendamentos.every((a) => foiFalta(a.status)) ? 'falta' : 'ocupado';

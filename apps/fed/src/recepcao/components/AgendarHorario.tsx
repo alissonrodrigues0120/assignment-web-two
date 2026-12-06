@@ -1,10 +1,9 @@
-// Colocar em: src/.../recepcao/components/AgendarHorario.tsx
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
-import { TIPOS } from '../../compartilhado/data/mockData';
+import { buscarHorarios, ApiError } from '../../lib/api';
 import { normalizar } from '../../compartilhado/utils/format';
-import { paraData, rotuloHora } from '../../compartilhado/utils/escala';
+import { instanteDe, paraData, rotuloHora } from '../../compartilhado/utils/escala';
 import type { NovoAgendamento } from '../../compartilhado/types';
 
 export interface HorarioEscolhido {
@@ -12,6 +11,8 @@ export interface HorarioEscolhido {
   dia: string;
   /** Minutos desde a meia-noite (ex.: 9h = 540). */
   minutos: number;
+  profissionalId: string;
+  /** Nome, para exibição. */
   profissional: string;
 }
 
@@ -19,8 +20,15 @@ interface Props {
   horario: HorarioEscolhido;
   onFechar: () => void;
   /** Devolve uma mensagem de erro, ou null quando o agendamento foi salvo. */
-  onSalvar: (dados: NovoAgendamento) => string | null;
+  onSalvar: (dados: NovoAgendamento) => Promise<string | null>;
 }
+
+// Resultado da checagem na API: o tipo escolhido cabe neste horário?
+type Encaixe =
+  | { estado: 'ocioso' }
+  | { estado: 'verificando' }
+  | { estado: 'ok' }
+  | { estado: 'nao_cabe'; mensagem: string };
 
 const entrada =
   'w-full rounded-lg border border-[#cfe0da] bg-white px-3 py-2 text-sm text-[#12332c] outline-none transition placeholder:text-[#8aa59c] focus:border-[#2bb08a] focus:ring-2 focus:ring-[#2bb08a]/25 aria-[invalid=true]:border-red-400';
@@ -28,24 +36,37 @@ const entrada =
 const primeiraMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
-  const { pacientes, agendamentos } = useData();
+  const { pacientes, agendamentos, profissionaisAgenda, tiposAtendimento } = useData();
+
+  const profissional = profissionaisAgenda.find((p) => p.id === horario.profissionalId);
+
+  // Só os tipos que a função deste profissional realiza (sem função = qualquer um).
+  const tipos = useMemo(
+    () =>
+      tiposAtendimento.filter(
+        (t) => t.funcaoId === null || t.funcaoId === profissional?.funcao.id
+      ),
+    [tiposAtendimento, profissional]
+  );
 
   // Sugere a sala que esse profissional usou por último.
   const salaSugerida = useMemo(() => {
     const dele = agendamentos
-      .filter((a) => a.profissional === horario.profissional)
+      .filter((a) => a.profissionalId === horario.profissionalId && a.sala)
       .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
     return dele[0]?.sala ?? '';
-  }, [agendamentos, horario.profissional]);
+  }, [agendamentos, horario.profissionalId]);
 
   const [busca, setBusca] = useState('');
   const [pacienteId, setPacienteId] = useState('');
-  const [tipo, setTipo] = useState('');
+  const [tipoId, setTipoId] = useState('');
   const [sala, setSala] = useState(salaSugerida);
   const [doc, setDoc] = useState('');
   const [obs, setObs] = useState('');
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erroGeral, setErroGeral] = useState<string | null>(null);
+  const [encaixe, setEncaixe] = useState<Encaixe>({ estado: 'ocioso' });
+  const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
@@ -55,8 +76,43 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
     return () => window.removeEventListener('keydown', aoTeclar);
   }, [onFechar]);
 
+  const tipo = tipos.find((t) => String(t.id) === tipoId);
+
+  // Ao escolher o tipo, pergunta à API se o atendimento inteiro (com a duração
+  // do tipo) cabe neste horário, na escala e sem conflito.
+  useEffect(() => {
+    if (!tipo) {
+      setEncaixe({ estado: 'ocioso' });
+      return;
+    }
+    let ativo = true;
+    setEncaixe({ estado: 'verificando' });
+    buscarHorarios({ data: horario.dia, tipoId: tipo.id, profissionalId: horario.profissionalId })
+      .then((grade) => {
+        if (!ativo) return;
+        const vaga = grade.horarios
+          .find((h) => h.hora === rotuloHora(horario.minutos))
+          ?.profissionais.find((p) => p.id === horario.profissionalId);
+        if (vaga?.disponivel) setEncaixe({ estado: 'ok' });
+        else
+          setEncaixe({
+            estado: 'nao_cabe',
+            mensagem: vaga
+              ? `${tipo.nome} (${tipo.duracaoMin} min) conflita com outro atendimento de ${horario.profissional}.`
+              : `${tipo.nome} dura ${tipo.duracaoMin} min e não cabe na escala de ${horario.profissional} a partir das ${rotuloHora(horario.minutos)}.`,
+          });
+      })
+      .catch(() => {
+        // Sem a checagem prévia, a API ainda valida ao salvar.
+        if (ativo) setEncaixe({ estado: 'ok' });
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [tipo, horario.dia, horario.minutos, horario.profissionalId, horario.profissional]);
+
   const salas = useMemo(
-    () => Array.from(new Set(agendamentos.map((a) => String(a.sala)).filter(Boolean))),
+    () => Array.from(new Set(agendamentos.map((a) => a.sala).filter(Boolean))),
     [agendamentos]
   );
 
@@ -64,12 +120,12 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
   const resultados = useMemo(() => {
     const q = normalizar(busca.trim());
     return pacientes
-      .filter((p) => !q || normalizar(`${p.nome} ${p.codigo ?? ''}`).includes(q))
+      .filter((p) => !q || normalizar(`${p.nome} ${p.numeroProntuario ?? ''}`).includes(q))
       .slice(0, 8);
   }, [pacientes, busca]);
 
   // Consulta psiquiátrica só com encaminhamento.
-  const exigeEncaminhamento = normalizar(tipo).includes('psiquiatr');
+  const exigeEncaminhamento = normalizar(tipo?.nome ?? '').includes('psiquiatr');
 
   const titulo = primeiraMaiuscula(
     paraData(horario.dia).toLocaleDateString('pt-BR', {
@@ -80,8 +136,9 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
     })
   );
 
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault();
+    if (enviando) return;
     const novos: Record<string, string> = {};
     if (!pacienteId) novos.paciente = 'Escolha o paciente.';
     if (!tipo) novos.tipo = 'Escolha o tipo de atendimento.';
@@ -91,20 +148,33 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
     }
     setErros(novos);
     setErroGeral(null);
-    if (Object.keys(novos).length > 0) return;
-    
-    const dados = {
-      pacienteId,
-      dataHora: `${horario.dia}T${rotuloHora(horario.minutos)}:00`,
-      profissional: horario.profissional,
-      sala: sala.trim(),
-      tipo,
-      obs: obs.trim(),
-      encaminhamentoDoc: exigeEncaminhamento ? doc.trim() : undefined,
-    } as NovoAgendamento;
+    if (Object.keys(novos).length > 0 || !tipo) return;
+    if (encaixe.estado === 'nao_cabe') {
+      setErroGeral(encaixe.mensagem);
+      return;
+    }
 
-    const erro = onSalvar(dados);
-    if (erro) setErroGeral(erro);
+    // O banco não tem campo próprio para o nº do encaminhamento: vai na observação.
+    const observacao = [exigeEncaminhamento && `Encaminhamento nº ${doc.trim()}`, obs.trim()]
+      .filter(Boolean)
+      .join(' · ');
+
+    setEnviando(true);
+    try {
+      const erro = await onSalvar({
+        pacienteId,
+        profissionalId: horario.profissionalId,
+        tipoId: tipo.id,
+        dataHora: instanteDe(horario.dia, horario.minutos).toISOString(),
+        sala: sala.trim(),
+        obs: observacao,
+      });
+      if (erro) setErroGeral(erro);
+    } catch (err) {
+      setErroGeral(err instanceof ApiError ? err.message : 'Não foi possível agendar. Tente novamente.');
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -142,6 +212,7 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
           <div>
             <dt className="text-xs text-[#3f6358]">Profissional</dt>
             <dd className="font-semibold text-[#12332c]">{horario.profissional}</dd>
+            {profissional && <dd className="text-xs text-[#3f6358]">{profissional.funcao.nome}</dd>}
           </div>
         </dl>
 
@@ -154,8 +225,8 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
               <div className="mt-1.5 flex items-center justify-between rounded-lg border border-[#bfe5d6] bg-[#e3f5ee] px-3 py-2 text-sm">
                 <span>
                   <strong className="text-[#12332c]">{selecionado.nome}</strong>
-                  {selecionado.codigo ? (
-                    <span className="ml-2 text-xs text-[#3f6358]">{selecionado.codigo}</span>
+                  {selecionado.numeroProntuario ? (
+                    <span className="ml-2 text-xs text-[#3f6358]">{selecionado.numeroProntuario}</span>
                   ) : null}
                 </span>
                 <button type="button" onClick={() => setPacienteId('')} className="text-xs underline">
@@ -170,7 +241,7 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
                   autoComplete="off"
                   value={busca}
                   onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Buscar por nome ou código"
+                  placeholder="Buscar por nome ou prontuário"
                   aria-invalid={erros.paciente ? true : undefined}
                   className={`${entrada} mt-1.5`}
                 />
@@ -189,7 +260,9 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
                           className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-[#e3f5ee]"
                         >
                           <span className="font-medium text-[#12332c]">{p.nome}</span>
-                          {p.codigo ? <span className="text-xs text-[#3f6358]">{p.codigo}</span> : null}
+                          {p.numeroProntuario ? (
+                            <span className="text-xs text-[#3f6358]">{p.numeroProntuario}</span>
+                          ) : null}
                         </button>
                       </li>
                     ))
@@ -207,15 +280,25 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
               </label>
               <select
                 id="ag-tipo"
-                value={tipo}
-                onChange={(e) => setTipo(e.target.value)}
-                aria-invalid={erros.tipo ? true : undefined}
+                value={tipoId}
+                onChange={(e) => setTipoId(e.target.value)}
+                aria-invalid={erros.tipo || encaixe.estado === 'nao_cabe' ? true : undefined}
                 className={`${entrada} mt-1.5`}
               >
                 <option value="">Selecione</option>
-                {TIPOS.map((t) => <option key={t.id}>{t.id}</option>)}
+                {tipos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome} ({t.duracaoMin} min)
+                  </option>
+                ))}
               </select>
               {erros.tipo && <p className="mt-1 text-xs font-medium text-red-700">{erros.tipo}</p>}
+              {encaixe.estado === 'verificando' && (
+                <p className="mt-1 text-xs text-[#3f6358]">Verificando o horário…</p>
+              )}
+              {encaixe.estado === 'nao_cabe' && (
+                <p className="mt-1 text-xs font-medium text-red-700">{encaixe.mensagem}</p>
+              )}
             </div>
             <div>
               <label htmlFor="ag-sala" className="text-sm font-medium text-[#3f6358]">
@@ -265,7 +348,7 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
               rows={2}
               value={obs}
               onChange={(e) => setObs(e.target.value)}
-              maxLength={500}
+              maxLength={450}
               placeholder="Opcional"
               className={`${entrada} mt-1.5 resize-y`}
             />
@@ -288,9 +371,10 @@ export default function AgendarHorario({ horario, onFechar, onSalvar }: Props) {
           </button>
           <button
             type="submit"
-            className="rounded-lg bg-[#124d42] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
+            disabled={enviando || encaixe.estado === 'verificando' || encaixe.estado === 'nao_cabe'}
+            className="rounded-lg bg-[#124d42] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34] disabled:opacity-60"
           >
-            Agendar
+            {enviando ? 'Agendando…' : 'Agendar'}
           </button>
         </div>
       </form>

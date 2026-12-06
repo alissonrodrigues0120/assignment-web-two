@@ -43,6 +43,7 @@ export const acolhimentoSchema = z.object({
   identidadeGenero: z
     .enum(['mulher_cis', 'mulher_trans', 'homem_cis', 'homem_trans', 'outro'])
     .optional(),
+  identidadeGeneroDescricao: z.string().max(80).optional(),
   etniaCor: z
     .enum(['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informada'])
     .optional(),
@@ -51,7 +52,7 @@ export const acolhimentoSchema = z.object({
   cidade: z.string().max(80).optional(),
   uf: z.string().length(2).optional(),
   telefone: z.string().max(20).optional(),
-  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES']).optional(),
+  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES', 'NE']).optional(),
   escolaridadeSituacao: z.enum(['completo', 'incompleto', 'cursando']).optional(),
   estadoCivil: z
     .enum(['casado', 'solteiro', 'uniao_consensual', 'viuvo', 'separado_divorciado'])
@@ -134,6 +135,7 @@ export const atualizarPacienteSchema = z.object({
   identidadeGenero: z
     .enum(['mulher_cis', 'mulher_trans', 'homem_cis', 'homem_trans', 'outro'])
     .nullish(),
+  identidadeGeneroDescricao: textoOpcional(80),
   etniaCor: z
     .enum(['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informada'])
     .nullish(),
@@ -142,7 +144,7 @@ export const atualizarPacienteSchema = z.object({
   cidade: textoOpcional(80),
   uf: z.string().length(2).nullish(),
   telefone: textoOpcional(20),
-  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES']).nullish(),
+  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES', 'NE']).nullish(),
   escolaridadeSituacao: z.enum(['completo', 'incompleto', 'cursando']).nullish(),
   estadoCivil: z
     .enum(['casado', 'solteiro', 'uniao_consensual', 'viuvo', 'separado_divorciado'])

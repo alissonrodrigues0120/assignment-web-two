@@ -7,13 +7,8 @@ import {
 import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
-import {
-  dataLonga,
-  fmtHora,
-  mesmoDia,
-  normalizar,
-  toneDoStatus,
-} from '../../compartilhado/utils/format';
+import MeusAtendimentos, { contaNaAgenda } from '../../compartilhado/components/MeusAtendimentos';
+import { dataLonga, mesmoDia } from '../../compartilhado/utils/format';
 
 interface StatCardProps {
   rotulo: string;
@@ -39,23 +34,15 @@ export default function Painel() {
   const { usuario, hoje, pacientes, agendamentos } = useData();
   const primeiroNome = usuario.primeiroNome;
 
-  const nomePaciente = (id: string): string => pacientes.find((p) => p.id === id)?.nome ?? '—';
+  // Compara pelo id do profissional logado (nomes podem se repetir).
+  const ehMeu = (profissionalId: string) => profissionalId === usuario.profissionalId;
 
-  const ehDoProfissional = (profissional: string) =>
-    normalizar(profissional) === normalizar(usuario.nome) ||
-    normalizar(profissional).includes(normalizar(primeiroNome));
+  const meusAgendamentos = agendamentos.filter((a) => ehMeu(a.profissionalId) && contaNaAgenda(a));
+  const meusAtendimentosHoje = meusAgendamentos.filter((a) => mesmoDia(new Date(a.dataHora), hoje));
 
-  const meusAtendimentosHoje = agendamentos
-    .filter((a) => mesmoDia(new Date(a.dataHora), hoje) && ehDoProfissional(a.profissional))
-    .sort((a, b) => a.dataHora.localeCompare(b.dataHora));
+  const realizados = meusAtendimentosHoje.filter((a) => a.status === 'realizado').length;
 
-  const realizados = meusAtendimentosHoje.filter((a) => a.status === 'Realizado').length;
-
-  const meusPacientesIds = new Set(
-    agendamentos
-      .filter((a) => ehDoProfissional(a.profissional))
-      .map((a) => a.pacienteId)
-  );
+  const meusPacientesIds = new Set(meusAgendamentos.map((a) => a.pacienteId));
   const meusPacientes = pacientes.filter((p) => meusPacientesIds.has(p.id));
 
   const emCrise = pacientes.filter((p) => p.situacao === 'crise').length;
@@ -95,28 +82,7 @@ export default function Painel() {
 
       <div className="painel-grid">
         <div className="stack">
-          <section className="card">
-            <div className="card__head">
-              <h2 className="card__title">Meus atendimentos de hoje</h2>
-              <Link to="/agenda" className="link-mono">Ver agenda →</Link>
-            </div>
-            {meusAtendimentosHoje.length === 0 ? (
-              <p className="empty">Nenhum paciente agendado para você hoje.</p>
-            ) : (
-              <ul className="list">
-                {meusAtendimentosHoje.map((a) => (
-                  <li key={a.id} className="list__row">
-                    <span className="mono">{fmtHora(a.dataHora)}</span>
-                    <Link to={`/pacientes/${a.pacienteId}`} className="list__main">
-                      {nomePaciente(a.pacienteId)}
-                    </Link>
-                    <span className="muted">{a.tipo}</span>
-                    <Badge tone={toneDoStatus(a.status)}>{a.status}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <MeusAtendimentos agendamentos={meusAgendamentos} hoje={hoje} />
 
           {meusPacientes.length > 0 && (
             <section className="card">
@@ -130,8 +96,8 @@ export default function Painel() {
                     <Link to={`/pacientes/${p.id}`} className="list__main">
                       {p.nome}
                     </Link>
-                    <span className="muted">{p.codigo}</span>
-                    {p.situacao === 'crise' && <Badge tone="danger">Em crise</Badge>}
+                    <span className="muted">{p.numeroProntuario}</span>
+                    {p.situacao === 'crise' && <Badge tone="crise">Em crise</Badge>}
                   </li>
                 ))}
               </ul>

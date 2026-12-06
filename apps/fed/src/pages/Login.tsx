@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, login } from '../lib/api';
+import { useData } from '../compartilhado/context/DataContext';
 
 const entrada =
   'w-full rounded-lg border border-[#cfe0da] bg-[#eef3fd] px-3.5 py-2.5 text-sm outline-none transition focus:border-[#2bb08a] focus:ring-2 focus:ring-[#2bb08a]/25';
 
 export default function Login() {
   const nav = useNavigate();
+  const { iniciarSessao } = useData();
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [ver, setVer] = useState(false);
@@ -19,6 +21,8 @@ export default function Login() {
     setCarregando(true);
     try {
       await login(email.trim(), senha);
+      // Carrega perfil e pacientes do usuário que acabou de entrar (sem precisar de F5).
+      iniciarSessao();
       nav('/', { replace: true });
     } catch (err) {
       if (!(err instanceof ApiError)) {

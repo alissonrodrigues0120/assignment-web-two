@@ -1,22 +1,6 @@
-import type {
-  Agendamento,
-  CafStatus,
-  Origem,
-  Paciente,
-  PerfilId,
-  Profissional,
-  Situacao,
-  TipoDefinicao,
-  Usuario,
-} from '../types';
+import type { CafStatus, Origem, Paciente, Situacao } from '../types';
 
 export const HOJE = new Date(2026, 10, 28, 10, 0);
-
-export const USUARIOS: Record<PerfilId, Usuario> = {
-  recepcao: { id: 'recepcao', nome: 'Joana Ribeiro', primeiroNome: 'Joana', papel: 'Recepção', inicial: 'J' },
-  psicologia: { id: 'psicologia', nome: 'João Psicólogo', primeiroNome: 'João', papel: 'Psicologia', inicial: 'J' },
-  psiquiatria: { id: 'psiquiatria', nome: 'Dr. Álisson Moura', primeiroNome: 'Álisson', papel: 'Psiquiatria', inicial: 'Á' },
-};
 
 // Cabeçalho da Folha de evolução
 export const INSTITUICAO: readonly string[] = [
@@ -24,23 +8,6 @@ export const INSTITUICAO: readonly string[] = [
   'Secretaria Municipal da Saúde de Quixadá',
   'Centro de Atenção Psicossocial – CAPS',
 ];
-
-export const PROFISSIONAIS: Profissional[] = [
-  { id: 'joao', nome: 'João Psicólogo', funcao: 'Psicologia' },
-  { id: 'alisson', nome: 'Dr. Álisson Moura', funcao: 'Psiquiatria' },
-  { id: 'camila', nome: 'Camila Freitas', funcao: 'Enfermagem' },
-];
-
-export const TIPOS: TipoDefinicao[] = [
-  { id: 'Consulta psicológica', profissional: 'João Psicólogo' },
-  { id: 'Consulta psiquiátrica', profissional: 'Dr. Álisson Moura' },
-  { id: 'Acolhimento', profissional: 'Camila Freitas' },
-  { id: 'Enfermagem', profissional: 'Camila Freitas' },
-];
-
-export const SALAS: readonly string[] = ['Sala 1', 'Sala 2', 'Sala 3', 'Sala 4'];
-
-export const STATUS_AGENDAMENTO = ['Agendado', 'Realizado', 'Faltou', 'Cancelado'] as const;
 
 export const ORIGENS: readonly Origem[] = [
   'Demanda espontânea',
@@ -128,14 +95,4 @@ export const PACIENTES_INICIAIS: Paciente[] = [
     medicacoes: [{ nome: 'Escitalopram', dose: '10 mg · manhã', status: 'nao_retirado' }],
     avaliacoes: [],
   },
-];
-
-export const AGENDAMENTOS_INICIAIS: Agendamento[] = [
-  { id: 'a1', pacienteId: 'p41', dataHora: '2026-11-28T14:00', profissional: 'João Psicólogo', sala: 'Sala 3', tipo: 'Consulta psicológica', status: 'Agendado', obs: '' },
-  { id: 'a2', pacienteId: 'p46', dataHora: '2026-11-28T15:00', profissional: 'João Psicólogo', sala: 'Sala 3', tipo: 'Consulta psicológica', status: 'Agendado', obs: '' },
-  { id: 'a3', pacienteId: 'p41', dataHora: '2026-11-17T08:00', profissional: 'Dr. Álisson Moura', sala: 'Sala 2', tipo: 'Consulta psiquiátrica', status: 'Realizado', obs: '' },
-  { id: 'a4', pacienteId: 'p46', dataHora: '2026-11-18T10:00', profissional: 'João Psicólogo', sala: 'Sala 3', tipo: 'Consulta psicológica', status: 'Realizado', obs: '' },
-  { id: 'a5', pacienteId: 'p44', dataHora: '2026-11-12T14:00', profissional: 'João Psicólogo', sala: 'Sala 3', tipo: 'Consulta psicológica', status: 'Realizado', obs: '' },
-  { id: 'a6', pacienteId: 'p49', dataHora: '2026-11-19T09:00', profissional: 'Camila Freitas', sala: 'Sala 1', tipo: 'Acolhimento', status: 'Realizado', obs: '' },
-  { id: 'a7', pacienteId: 'p42', dataHora: '2026-11-10T15:00', profissional: 'Dr. Álisson Moura', sala: 'Sala 2', tipo: 'Consulta psiquiátrica', status: 'Realizado', obs: '' },
 ];

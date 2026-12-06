@@ -5,7 +5,7 @@ import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
-import { fmtDataHoraCurta, toneDoStatus } from '../../compartilhado/utils/format';
+import { fmtDataHoraCurta, fmtTelefone, rotuloStatus, toneDoStatus } from '../../compartilhado/utils/format';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
 import type { Situacao } from '../../compartilhado/types';
 
@@ -65,7 +65,7 @@ export default function PacienteDetalhe() {
   const situacaoAtual = [...paciente.situacoes]
     .sort((a, b) => b.dataAvaliacao.localeCompare(a.dataAvaliacao))[0]?.estado as Situacao | undefined;
 
-  const faltas = paciente.agendamentos.filter((a) => a.status === 'Faltou').length;
+  const faltas = paciente.agendamentos.filter((a) => a.status === 'faltou').length;
 
   return (
     <>
@@ -108,7 +108,7 @@ export default function PacienteDetalhe() {
                   : '–'}
               </Campo>
               <Campo rotulo="Cartão SUS" mono>{paciente.cns ?? '–'}</Campo>
-              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone ?? '–'}</Campo>
+              <Campo rotulo="Telefone / WhatsApp">{fmtTelefone(paciente.telefone)}</Campo>
               <Campo rotulo="Como chegou">{paciente.admissoes[0]?.origem.nome ?? '–'}</Campo>
               <Campo rotulo="Atendimentos">{paciente.agendamentos.length}</Campo>
               <Campo rotulo="Faltas">{faltas}</Campo>
@@ -132,7 +132,7 @@ export default function PacienteDetalhe() {
                     <li key={a.id}>
                       <span className="mono">{fmtDataHoraCurta(a.dataHora)}</span>
                       <span className="history__badges">
-                        <Badge tone={toneDoStatus(a.status)}>{a.status}</Badge>
+                        <Badge tone={toneDoStatus(a.status)}>{rotuloStatus(a.status)}</Badge>
                       </span>
                     </li>
                   ))}
