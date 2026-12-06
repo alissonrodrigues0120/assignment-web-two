@@ -40,6 +40,7 @@ enum EscolaridadeNivel {
   IEF2
   IEM
   IES
+  NE // não estudou (diferente de "não informado", que é null)
 }
 
 enum EscolaridadeSituacao {
@@ -125,6 +126,7 @@ model FuncaoProfissional {
   nome          String         @unique @db.VarChar(60)
   atende        Boolean        @default(true)
   profissionais Profissional[]
+  tiposAtendimento TipoAtendimento[]
 
   @@map("funcao_profissional")
 }
@@ -174,7 +176,9 @@ model Paciente {
   dataNascimento        DateTime?             @map("data_nascimento") @db.Date
   filiacao              String?               @db.VarChar(300)
   identidadeGenero      IdentidadeGenero?     @map("identidade_genero")
-  etniaCor              EtniaCor?             @map("etnia_cor")
+  // Texto livre quando identidadeGenero = outro (ex.: "Não binária")
+  identidadeGeneroDescricao String?           @map("identidade_genero_descricao") @db.VarChar(80)
+  etniaCor             EtniaCor?             @map("etnia_cor")
   
   // Endereço
   endereco              String?               @db.VarChar(200)
@@ -397,6 +401,10 @@ model TipoAtendimento {
   id           Int           @id @default(autoincrement()) @db.SmallInt
   nome         String        @unique @db.VarChar(60)
   duracaoMin   Int           @default(30) @map("duracao_min") @db.SmallInt
+  // Função que realiza este tipo (ex.: Consulta psiquiátrica -> Psiquiatra).
+  // Null = qualquer função que atende (ex.: Acolhimento, Grupo).
+  funcaoId     Int?          @map("funcao_id") @db.SmallInt
+  funcao       FuncaoProfissional? @relation(fields: [funcaoId], references: [id])
   agendamentos Agendamento[]
   atendimentos Atendimento[]
 
@@ -412,6 +420,7 @@ model DisponibilidadeProfissional {
 
   profissional   Profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
 
+  @@index([profissionalId, diaSemana], map: "idx_disponibilidade_profissional_dia")
   @@map("disponibilidade_profissional")
 }
 
@@ -426,6 +435,8 @@ model Agendamento {
   motivoFalta    String?           @map("motivo_falta") @db.Text
   contatadoEm    DateTime?         @map("contatado_em") @db.Timestamptz()
   canalContato   CanalContato?     @map("canal_contato")
+  sala           String?           @db.VarChar(30)
+  observacao     String?           @db.Text
   criadoPor      BigInt?           @map("criado_por")
   criadoEm       DateTime          @default(now()) @map("criado_em") @db.Timestamptz()
 

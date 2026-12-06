@@ -83,16 +83,40 @@ export const alertasCAF = (pacientes: Paciente[]): AlertaCAF[] =>
     )
     .sort((a, b) => a.codigo.localeCompare(b.codigo));
 
+// Os nomes vêm do banco (tipo_atendimento); a cor segue a área do atendimento.
 export const toneDoTipo = (tipo: TipoAtendimento): BadgeTone => {
-  if (tipo === 'Consulta psiquiátrica') return 'psiquiatrica';
-  if (tipo === 'Consulta psicológica') return 'psicologica';
-  if (tipo === 'Acolhimento') return 'acolhimento';
+  const t = normalizar(tipo);
+  if (t.includes('psiquiatr')) return 'psiquiatrica';
+  if (t.includes('psicolog')) return 'psicologica';
+  if (t.includes('acolhimento')) return 'acolhimento';
   return 'neutro';
 };
 
-export const toneDoStatus = (status: StatusAgendamento): BadgeTone => {
-  if (status === 'Realizado') return 'realizado';
-  if (status === 'Faltou') return 'faltou';
-  if (status === 'Cancelado') return 'neutro';
+// Status como vêm da API (minúsculas, iguais ao enum do banco).
+export const STATUS_AGENDAMENTO: { valor: StatusAgendamento; rotulo: string }[] = [
+  { valor: 'agendado', rotulo: 'Agendado' },
+  { valor: 'confirmado', rotulo: 'Confirmado' },
+  { valor: 'realizado', rotulo: 'Realizado' },
+  { valor: 'faltou', rotulo: 'Faltou' },
+  { valor: 'remarcado', rotulo: 'Remarcado' },
+  { valor: 'cancelado', rotulo: 'Cancelado' },
+];
+
+export const rotuloStatus = (status: string): string =>
+  STATUS_AGENDAMENTO.find((s) => s.valor === status)?.rotulo ?? status;
+
+export const toneDoStatus = (status: string): BadgeTone => {
+  if (status === 'realizado') return 'realizado';
+  if (status === 'faltou') return 'faltou';
+  if (status === 'cancelado' || status === 'remarcado') return 'neutro';
   return 'agendado';
+};
+
+// "88998124567" -> "(88) 99812-4567". Aceita também valores antigos já mascarados.
+export const fmtTelefone = (valor?: string | null): string => {
+  if (!valor) return '–';
+  const d = valor.replace(/\D/g, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return valor;
 };

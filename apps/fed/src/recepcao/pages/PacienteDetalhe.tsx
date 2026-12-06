@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarPlus } from 'lucide-react';
-import { useData } from '../../compartilhado/context/DataContext';
+import { ArrowLeft, CalendarPlus, Pencil } from 'lucide-react';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
-import { fmtDataHoraCurta, toneDoStatus } from '../../compartilhado/utils/format';
+import { fmtDataHoraCurta, fmtTelefone, rotuloStatus, toneDoStatus } from '../../compartilhado/utils/format';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
 import type { Situacao } from '../../compartilhado/types';
+
+// Rota da tela de Agenda. Confira se é esta mesma no seu Rotas.tsx.
+const ROTA_AGENDA = '/agenda';
 
 interface CampoProps {
   rotulo: string;
@@ -35,7 +37,6 @@ function calcularIdade(dataNascimento?: string | null): string {
 
 export default function PacienteDetalhe() {
   const { id } = useParams<{ id: string }>();
-  const { abrirAgendamento } = useData();
   const [paciente, setPaciente] = useState<PacienteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
@@ -64,7 +65,7 @@ export default function PacienteDetalhe() {
   const situacaoAtual = [...paciente.situacoes]
     .sort((a, b) => b.dataAvaliacao.localeCompare(a.dataAvaliacao))[0]?.estado as Situacao | undefined;
 
-  const faltas = paciente.agendamentos.filter((a) => a.status === 'Faltou').length;
+  const faltas = paciente.agendamentos.filter((a) => a.status === 'faltou').length;
 
   return (
     <>
@@ -72,9 +73,18 @@ export default function PacienteDetalhe() {
         eyebrow="Ficha do paciente"
         title={paciente.nome}
         actions={
-          <button className="btn btn--primary" onClick={() => abrirAgendamento({ pacienteId: paciente.id })}>
-            <CalendarPlus size={16} /> Agendar
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link to={`/pacientes/${paciente.id}/editar`} className="btn">
+              <Pencil size={16} /> Editar ficha
+            </Link>
+            {/* Leva para a Agenda, já com este paciente escolhido. */}
+            <Link
+              to={`${ROTA_AGENDA}?pacienteId=${encodeURIComponent(paciente.id)}`}
+              className="btn btn--primary"
+            >
+              <CalendarPlus size={16} /> Agendar
+            </Link>
+          </div>
         }
       >
         <Link to="/pacientes" className="link-mono back-link">
@@ -98,7 +108,7 @@ export default function PacienteDetalhe() {
                   : '–'}
               </Campo>
               <Campo rotulo="Cartão SUS" mono>{paciente.cns ?? '–'}</Campo>
-              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone ?? '–'}</Campo>
+              <Campo rotulo="Telefone / WhatsApp">{fmtTelefone(paciente.telefone)}</Campo>
               <Campo rotulo="Como chegou">{paciente.admissoes[0]?.origem.nome ?? '–'}</Campo>
               <Campo rotulo="Atendimentos">{paciente.agendamentos.length}</Campo>
               <Campo rotulo="Faltas">{faltas}</Campo>
@@ -122,7 +132,7 @@ export default function PacienteDetalhe() {
                     <li key={a.id}>
                       <span className="mono">{fmtDataHoraCurta(a.dataHora)}</span>
                       <span className="history__badges">
-                        <Badge tone={toneDoStatus(a.status)}>{a.status}</Badge>
+                        <Badge tone={toneDoStatus(a.status)}>{rotuloStatus(a.status)}</Badge>
                       </span>
                     </li>
                   ))}

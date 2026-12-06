@@ -1,9 +1,9 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Modal from './Modal';
 import { useData } from '../context/DataContext';
-import { PROFISSIONAIS, SALAS, TIPOS } from '../data/mockData';
-import { paraInputDateTime, somarDias } from '../utils/format';
-import type { TipoAtendimento } from '../types';
+import { ApiError, buscarHorarios, type HorarioDisponivel } from '../../lib/api';
+import { somarDias } from '../utils/format';
+import { isoLocal } from '../utils/escala';
 
 interface NovoAgendamentoModalProps {
   pacienteIdInicial?: string;
@@ -11,143 +11,199 @@ interface NovoAgendamentoModalProps {
   onClose: () => void;
 }
 
-interface FormAgendamento {
-  pacienteId: string;
-  tipo: TipoAtendimento;
-  profissional: string;
-  sala: string;
-  dataHora: string;
-  obs: string;
-}
-
-type CampoTexto = Exclude<keyof FormAgendamento, 'tipo'>;
-
+// Fluxo: tipo + dia -> a API devolve os horários e, em cada um, os profissionais
+// da função certa que estão na escala e livres pela duração do tipo.
 export default function NovoAgendamentoModal({
   pacienteIdInicial = '',
   remarcaDeId,
   onClose,
 }: NovoAgendamentoModalProps) {
-  const { pacientes, agendamentos, hoje, addAgendamento } = useData();
+  const { pacientes, agendamentos, tiposAtendimento, hoje, addAgendamento } = useData();
 
-  const amanha9h = useMemo(() => {
-    const d = somarDias(hoje, 1);
-    d.setHours(9, 0, 0, 0);
-    return paraInputDateTime(d);
-  }, [hoje]);
-
-  const [form, setForm] = useState<FormAgendamento>({
-    pacienteId: pacienteIdInicial,
-    tipo: TIPOS[0].id,
-    profissional: TIPOS[0].profissional,
-    sala: SALAS[0],
-    dataHora: amanha9h,
-    obs: '',
-  });
+  const [pacienteId, setPacienteId] = useState(pacienteIdInicial);
+  const [tipoId, setTipoId] = useState('');
+  const [dia, setDia] = useState(() => isoLocal(somarDias(hoje, 1)));
+  const [hora, setHora] = useState('');
+  const [profissionalId, setProfissionalId] = useState('');
+  const [sala, setSala] = useState('');
+  const [obs, setObs] = useState('');
+  const [horarios, setHorarios] = useState<HorarioDisponivel[]>([]);
+  const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  const [enviando, setEnviando] = useState(false);
 
-  const atualizar =
-    (campo: CampoTexto) =>
-    (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-      setForm((f) => ({ ...f, [campo]: e.target.value }));
+  const tipo = tiposAtendimento.find((t) => String(t.id) === tipoId);
 
-  // Ao trocar o tipo, sugere o profissional responsável
-  const trocarTipo = (e: ChangeEvent<HTMLSelectElement>) => {
-    const tipo = e.target.value as TipoAtendimento;
-    const sugerido = TIPOS.find((t) => t.id === tipo)?.profissional;
-    setForm((f) => ({ ...f, tipo, profissional: sugerido ?? f.profissional }));
-  };
-
-  const enviar = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!form.pacienteId) return setErro('Selecione o paciente.');
-    if (!form.dataHora) return setErro('Informe a data e a hora.');
-
-    const conflito = agendamentos.find(
-      (a) =>
-        a.dataHora === form.dataHora &&
-        a.status !== 'Cancelado' &&
-        (a.profissional === form.profissional || a.sala === form.sala)
-    );
-    if (conflito) {
-      return setErro(
-        conflito.profissional === form.profissional
-          ? `${form.profissional} já tem atendimento nesse horário.`
-          : `${form.sala} já está ocupada nesse horário.`
-      );
+  useEffect(() => {
+    setHora('');
+    setProfissionalId('');
+    if (!tipo || !dia) {
+      setHorarios([]);
+      return;
     }
+    let ativo = true;
+    setCarregando(true);
+    buscarHorarios({ data: dia, tipoId: tipo.id })
+      .then((grade) => {
+        if (!ativo) return;
+        // Só horários com pelo menos um profissional livre.
+        setHorarios(
+          grade.horarios
+            .map((h) => ({ ...h, profissionais: h.profissionais.filter((p) => p.disponivel) }))
+            .filter((h) => h.profissionais.length > 0)
+        );
+      })
+      .catch((err: unknown) => {
+        if (!ativo) return;
+        setHorarios([]);
+        setErro(err instanceof ApiError ? err.message : 'Não foi possível buscar os horários.');
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [tipo, dia]);
 
-    addAgendamento({
-      pacienteId: form.pacienteId,
-      tipo: form.tipo,
-      profissional: form.profissional,
-      sala: form.sala,
-      dataHora: form.dataHora,
-      obs: form.obs.trim(),
-      remarcaDeId,
-    });
-    onClose();
+  const horario = horarios.find((h) => h.hora === hora);
+  const salas = useMemo(
+    () => Array.from(new Set(agendamentos.map((a) => a.sala).filter(Boolean))),
+    [agendamentos]
+  );
+
+  const enviar = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (enviando) return;
+    setErro('');
+    if (!pacienteId) return setErro('Selecione o paciente.');
+    if (!tipo) return setErro('Selecione o tipo de atendimento.');
+    if (!horario) return setErro('Escolha um horário livre.');
+    if (!profissionalId) return setErro('Escolha o profissional.');
+
+    setEnviando(true);
+    try {
+      await addAgendamento({
+        pacienteId,
+        profissionalId,
+        tipoId: tipo.id,
+        dataHora: horario.dataHora,
+        sala: sala.trim(),
+        obs: obs.trim(),
+        remarcaDeId,
+      });
+      onClose();
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : 'Não foi possível agendar. Tente novamente.');
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
     <Modal
-      titulo="Novo agendamento"
-      descricao="Agenda única do CAPS — todos os profissionais."
+      titulo={remarcaDeId ? 'Remarcar atendimento' : 'Novo agendamento'}
+      descricao="Agenda única do CAPS: só aparecem profissionais livres para o tipo escolhido."
       onClose={onClose}
     >
       <form className="form" onSubmit={enviar}>
         <label className="field">
           <span className="field__label">Paciente</span>
-          <select value={form.pacienteId} onChange={atualizar('pacienteId')} autoFocus>
+          <select value={pacienteId} onChange={(e) => setPacienteId(e.target.value)} autoFocus>
             <option value="">Selecione…</option>
             {pacientes.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nome} · {p.codigo}
+                {p.nome} · {p.numeroProntuario}
               </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span className="field__label">Tipo de atendimento</span>
-          <select value={form.tipo} onChange={trocarTipo}>
-            {TIPOS.map((t) => (
-              <option key={t.id}>{t.id}</option>
             ))}
           </select>
         </label>
 
         <div className="field-row">
           <label className="field">
-            <span className="field__label">Profissional</span>
-            <select value={form.profissional} onChange={atualizar('profissional')}>
-              {PROFISSIONAIS.map((p) => (
-                <option key={p.id}>{p.nome}</option>
+            <span className="field__label">Tipo de atendimento</span>
+            <select value={tipoId} onChange={(e) => setTipoId(e.target.value)}>
+              <option value="">Selecione…</option>
+              {tiposAtendimento.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.nome} ({t.duracaoMin} min)
+                </option>
               ))}
             </select>
           </label>
           <label className="field">
-            <span className="field__label">Sala</span>
-            <select value={form.sala} onChange={atualizar('sala')}>
-              {SALAS.map((s) => (
-                <option key={s}>{s}</option>
+            <span className="field__label">Dia</span>
+            <input
+              type="date"
+              value={dia}
+              min={isoLocal(hoje)}
+              onChange={(e) => setDia(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="field-row">
+          <label className="field">
+            <span className="field__label">Horário</span>
+            <select
+              value={hora}
+              onChange={(e) => {
+                setHora(e.target.value);
+                setProfissionalId('');
+              }}
+              disabled={!tipo || carregando || horarios.length === 0}
+            >
+              <option value="">
+                {!tipo
+                  ? 'Escolha o tipo'
+                  : carregando
+                    ? 'Carregando…'
+                    : horarios.length === 0
+                      ? 'Sem horários livres'
+                      : 'Selecione…'}
+              </option>
+              {horarios.map((h) => (
+                <option key={h.hora} value={h.hora}>
+                  {h.hora} ({h.profissionais.length} livre{h.profissionais.length === 1 ? '' : 's'})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field__label">Profissional</span>
+            <select
+              value={profissionalId}
+              onChange={(e) => setProfissionalId(e.target.value)}
+              disabled={!horario}
+            >
+              <option value="">{horario ? 'Selecione…' : 'Escolha o horário'}</option>
+              {horario?.profissionais.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nome} · {p.funcao}
+                </option>
               ))}
             </select>
           </label>
         </div>
 
         <label className="field">
-          <span className="field__label">Data e hora</span>
-          <input type="datetime-local" value={form.dataHora} onChange={atualizar('dataHora')} />
+          <span className="field__label">Sala</span>
+          <input list="modal-salas" value={sala} maxLength={30} onChange={(e) => setSala(e.target.value)} placeholder="Opcional" />
+          <datalist id="modal-salas">
+            {salas.map((s) => <option key={s} value={s} />)}
+          </datalist>
         </label>
 
         <label className="field">
           <span className="field__label">Observação</span>
-          <textarea rows={2} placeholder="Opcional" value={form.obs} onChange={atualizar('obs')} />
+          <textarea rows={2} placeholder="Opcional" maxLength={500} value={obs} onChange={(e) => setObs(e.target.value)} />
         </label>
 
         {erro && <p className="form__error" role="alert">{erro}</p>}
 
-        <button type="submit" className="btn btn--primary btn--block">Agendar</button>
+        <button type="submit" className="btn btn--primary btn--block" disabled={enviando}>
+          {enviando ? 'Agendando…' : remarcaDeId ? 'Remarcar' : 'Agendar'}
+        </button>
       </form>
     </Modal>
   );

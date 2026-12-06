@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, UserPlus } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
@@ -65,11 +65,6 @@ export default function Pacientes() {
         eyebrow="Acompanhamento"
         title="Pacientes"
         subtitle={`${pacientes.length} pacientes cadastrados`}
-        actions={
-          <Link className="btn btn--primary" to="/ficha-admissao">
-            <UserPlus size={16} /> Cadastrar paciente
-          </Link>
-        }
       />
 
       <div className="toolbar">

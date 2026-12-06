@@ -50,20 +50,26 @@ async function main() {
   }
 
   // 3. Tipos de Atendimento
+  //    funcaoNome: quem realiza o tipo. null = qualquer função que atende.
   const tiposAtendimento = [
-    { nome: 'Consulta psiquiátrica', duracaoMin: 30 },
-    { nome: 'Atendimento psicológico', duracaoMin: 50 },
-    { nome: 'Acolhimento', duracaoMin: 30 },
-    { nome: 'Atendimento em grupo', duracaoMin: 60 },
-    { nome: 'Oficina', duracaoMin: 60 },
-    { nome: 'Visita domiciliar', duracaoMin: 60 },
+    { nome: 'Consulta psiquiátrica', duracaoMin: 30, funcaoNome: 'Psiquiatra' },
+    { nome: 'Atendimento psicológico', duracaoMin: 50, funcaoNome: 'Psicólogo(a)' },
+    { nome: 'Acolhimento', duracaoMin: 30, funcaoNome: null },
+    { nome: 'Atendimento em grupo', duracaoMin: 60, funcaoNome: null },
+    { nome: 'Oficina', duracaoMin: 60, funcaoNome: null },
+    { nome: 'Visita domiciliar', duracaoMin: 60, funcaoNome: null },
   ];
 
-  for (const t of tiposAtendimento) {
+  for (const { funcaoNome, ...t } of tiposAtendimento) {
+    const funcao = funcaoNome
+      ? await prisma.funcaoProfissional.findUniqueOrThrow({ where: { nome: funcaoNome } })
+      : null;
+    const funcaoId = funcao ? funcao.id : null;
     await prisma.tipoAtendimento.upsert({
       where: { nome: t.nome },
-      update: {},
-      create: t,
+      // Atualiza a função também em bancos que já tinham rodado o seed antes.
+      update: { funcaoId },
+      create: { ...t, funcaoId },
     });
   }
 
@@ -88,6 +94,25 @@ async function main() {
       perfilAcesso: 'coordenacao',
       funcaoNome: 'Coordenação',
     },
+    {
+      // Único perfil que cadastra profissionais e edita escalas.
+      nome: 'Carlos Administrador',
+      email: 'admin@caps.local',
+      perfilAcesso: 'admin',
+      funcaoNome: 'Coordenação',
+    },
+    {
+      nome: 'Paula Psicóloga',
+      email: 'psicologa@caps.local',
+      perfilAcesso: 'tecnico',
+      funcaoNome: 'Psicólogo(a)',
+    },
+    {
+      nome: 'Dra. Helena Costa',
+      email: 'psiquiatra@caps.local',
+      perfilAcesso: 'tecnico',
+      funcaoNome: 'Psiquiatra',
+    },
   ];
 
   for (const p of profissionais) {
@@ -104,6 +129,37 @@ async function main() {
         funcaoId: funcao.id,
         senhaHash,
       },
+    });
+  }
+
+  // 5. Escala semanal de quem atende (dia 0 = domingo ... 6 = sábado).
+  //    Só cria para quem ainda não tem escala, para não apagar ajustes feitos
+  //    pela tela de administração ao rodar o seed de novo.
+  const hora = (hhmm) => new Date(`1970-01-01T${hhmm}:00.000Z`);
+  const escalas = {
+    'psicologo@caps.local': [1, 2, 3, 4, 5].map((dia) => [dia, '13:00', '17:00']),
+    'psicologa@caps.local': [1, 2, 3, 4, 5].map((dia) => [dia, '08:00', '12:00']),
+    'psiquiatra@caps.local': [
+      [1, '08:00', '12:00'],
+      [2, '13:00', '17:00'],
+      [3, '08:00', '12:00'],
+      [5, '08:00', '12:00'],
+    ],
+  };
+
+  for (const [email, turnos] of Object.entries(escalas)) {
+    const prof = await prisma.profissional.findUniqueOrThrow({
+      where: { email },
+      include: { _count: { select: { disponibilidades: true } } },
+    });
+    if (prof._count.disponibilidades > 0) continue;
+    await prisma.disponibilidadeProfissional.createMany({
+      data: turnos.map(([diaSemana, inicio, fim]) => ({
+        profissionalId: prof.id,
+        diaSemana,
+        horaInicio: hora(inicio),
+        horaFim: hora(fim),
+      })),
     });
   }
 

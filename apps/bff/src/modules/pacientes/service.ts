@@ -2,7 +2,13 @@ import type { EstadoPaciente, Prisma } from '@prisma/client';
 import { prisma } from '../../client';
 import { AppError } from '../../utils/erros';
 import { paraBigInt } from '../../utils/ids';
-import type { AcolhimentoInput, AvaliacaoEquipeInput, EvolucaoClinicaInput, ListarEvolucoesFiltros } from './schema';
+import type {
+  AcolhimentoInput,
+  AtualizarPacienteInput,
+  AvaliacaoEquipeInput,
+  EvolucaoClinicaInput,
+  ListarEvolucoesFiltros,
+} from './schema';
 
 type Transacao = Prisma.TransactionClient;
 
@@ -12,6 +18,177 @@ async function gerarNumeroProntuario(tx: Transacao): Promise<string> {
     SELECT nextval('seq_numero_prontuario') AS prox
   `;
   return `P${String(linhas[0].prox).padStart(6, '0')}`;
+}
+
+// Reaproveita o catálogo pelo nome + concentração + forma.
+async function obterMedicamento(
+  tx: Transacao,
+  item: { nome: string; concentracao?: string | null; forma?: string | null }
+) {
+  let medicamento = await tx.medicamento.findFirst({
+    where: {
+      nome: { equals: item.nome, mode: 'insensitive' },
+      concentracao: item.concentracao ?? null,
+      forma: item.forma ?? null,
+    },
+  });
+  if (!medicamento) {
+    medicamento = await tx.medicamento.create({
+      data: {
+        nome: item.nome,
+        concentracao: item.concentracao ?? undefined,
+        forma: item.forma ?? undefined,
+      },
+    });
+  }
+  return medicamento;
+}
+
+type CriseAtualizacao = NonNullable<AtualizarPacienteInput['crises']>[number];
+type FamiliarAtualizacao = NonNullable<AtualizarPacienteInput['familia']>[number];
+type MedicamentoAtualizacao = NonNullable<AtualizarPacienteInput['medicamentos']>[number];
+
+async function sincronizarCrises(
+  tx: Transacao,
+  pacienteId: bigint,
+  crises: CriseAtualizacao[],
+  profissionalId: bigint
+) {
+  const existentes = await tx.historicoCrise.findMany({
+    where: { pacienteId },
+    select: { id: true },
+  });
+  const idsExistentes = new Set(existentes.map((crise) => crise.id.toString()));
+  for (const crise of crises) {
+    if (crise.id && !idsExistentes.has(crise.id)) {
+      throw new AppError(400, 'Crise não pertence a este paciente');
+    }
+  }
+
+  const manter = crises
+    .filter((crise) => crise.id)
+    .map((crise) => paraBigInt(crise.id!, 'criseId'));
+
+  await tx.historicoCrise.deleteMany({
+    where: { pacienteId, id: { notIn: manter } },
+  });
+
+  for (const crise of crises) {
+    const dados = {
+      dataCrise: crise.dataCrise,
+      descricao: crise.descricao,
+      houveInternacao: crise.houveInternacao,
+    };
+    if (crise.id) {
+      await tx.historicoCrise.update({
+        where: { id: paraBigInt(crise.id, 'criseId') },
+        data: dados,
+      });
+    } else {
+      await tx.historicoCrise.create({
+        data: { ...dados, pacienteId, registradoPor: profissionalId },
+      });
+    }
+  }
+}
+
+async function sincronizarFamilia(
+  tx: Transacao,
+  pacienteId: bigint,
+  familia: FamiliarAtualizacao[],
+  profissionalId: bigint
+) {
+  const existentes = await tx.historicoFamiliar.findMany({
+    where: { pacienteId },
+    select: { id: true },
+  });
+  const idsExistentes = new Set(existentes.map((item) => item.id.toString()));
+  for (const item of familia) {
+    if (item.id && !idsExistentes.has(item.id)) {
+      throw new AppError(400, 'Histórico familiar não pertence a este paciente');
+    }
+  }
+
+  const manter = familia
+    .filter((item) => item.id)
+    .map((item) => paraBigInt(item.id!, 'historicoFamiliarId'));
+
+  await tx.historicoFamiliar.deleteMany({
+    where: { pacienteId, id: { notIn: manter } },
+  });
+
+  for (const item of familia) {
+    const dados = {
+      parentesco: item.parentesco,
+      descricao: item.descricao,
+    };
+    if (item.id) {
+      await tx.historicoFamiliar.update({
+        where: { id: paraBigInt(item.id, 'historicoFamiliarId') },
+        data: dados,
+      });
+    } else {
+      await tx.historicoFamiliar.create({
+        data: { ...dados, pacienteId, registradoPor: profissionalId },
+      });
+    }
+  }
+}
+
+async function sincronizarMedicamentos(
+  tx: Transacao,
+  pacienteId: bigint,
+  medicamentos: MedicamentoAtualizacao[],
+  profissionalId: bigint
+) {
+  const existentes = await tx.pacienteMedicamento.findMany({
+    where: { pacienteId },
+    select: { id: true },
+  });
+  const idsExistentes = new Set(existentes.map((item) => item.id.toString()));
+  for (const item of medicamentos) {
+    if (item.id && !idsExistentes.has(item.id)) {
+      throw new AppError(400, 'Medicamento não pertence a este paciente');
+    }
+  }
+
+  const manter = medicamentos
+    .filter((item) => item.id)
+    .map((item) => paraBigInt(item.id!, 'pacienteMedicamentoId'));
+
+  // Não apaga: desativa para preservar o histórico de retiradas.
+  await tx.pacienteMedicamento.updateMany({
+    where: { pacienteId, ativo: true, id: { notIn: manter } },
+    data: { ativo: false },
+  });
+
+  for (const item of medicamentos) {
+    const medicamento = await obterMedicamento(tx, item);
+    if (item.id) {
+      await tx.pacienteMedicamento.update({
+        where: { id: paraBigInt(item.id, 'pacienteMedicamentoId') },
+        data: {
+          medicamentoId: medicamento.id,
+          posologia: item.posologia,
+          dataInicio: item.dataInicio,
+          dataFim: item.dataFim,
+          ativo: item.ativo,
+        },
+      });
+    } else {
+      await tx.pacienteMedicamento.create({
+        data: {
+          pacienteId,
+          medicamentoId: medicamento.id,
+          posologia: item.posologia,
+          dataInicio: item.dataInicio,
+          dataFim: item.dataFim,
+          ativo: item.ativo ?? true,
+          prescritorId: profissionalId,
+        },
+      });
+    }
+  }
 }
 
 export async function registrarAcolhimento(
@@ -62,6 +239,7 @@ export async function registrarAcolhimento(
         dataNascimento: input.dataNascimento,
         filiacao: input.filiacao,
         identidadeGenero: input.identidadeGenero,
+        identidadeGeneroDescricao: input.identidadeGeneroDescricao,
         etniaCor: input.etniaCor,
         endereco: input.endereco,
         bairro: input.bairro,
@@ -138,22 +316,7 @@ export async function registrarAcolhimento(
 
     // Medicamentos em uso: reaproveita o catálogo pelo nome + concentração + forma.
     for (const item of input.medicamentos) {
-      let medicamento = await tx.medicamento.findFirst({
-        where: {
-          nome: { equals: item.nome, mode: 'insensitive' },
-          concentracao: item.concentracao ?? null,
-          forma: item.forma ?? null,
-        },
-      });
-      if (!medicamento) {
-        medicamento = await tx.medicamento.create({
-          data: {
-            nome: item.nome,
-            concentracao: item.concentracao,
-            forma: item.forma,
-          },
-        });
-      }
+      const medicamento = await obterMedicamento(tx, item);
       await tx.pacienteMedicamento.create({
         data: {
           pacienteId: paciente.id,
@@ -214,6 +377,155 @@ export async function registrarAcolhimento(
   });
 
   return paciente;
+}
+
+export async function atualizarPaciente(
+  pacienteId: bigint,
+  input: AtualizarPacienteInput,
+  profissionalId: bigint
+) {
+  const existente = await prisma.paciente.findUnique({
+    where: { id: pacienteId },
+    include: {
+      admissoes: { orderBy: { criadoEm: 'desc' }, take: 1 },
+    },
+  });
+  if (!existente) throw new AppError(404, 'Paciente não encontrado');
+
+  const admissaoAtual = existente.admissoes[0];
+  const origemId = input.origemId ?? admissaoAtual?.origemId;
+  if (origemId === undefined) {
+    throw new AppError(400, 'Origem de encaminhamento é obrigatória');
+  }
+
+  const origem = await prisma.origemEncaminhamento.findUnique({
+    where: { id: origemId },
+  });
+  if (!origem) throw new AppError(404, 'Origem de encaminhamento não encontrada');
+
+  const documento =
+    input.encaminhamentoDoc !== undefined
+      ? input.encaminhamentoDoc
+      : admissaoAtual?.encaminhamentoDoc;
+  if (origem.exigeDocumento && !documento) {
+    throw new AppError(
+      400,
+      `Encaminhamento via ${origem.nome} exige documento de encaminhamento`
+    );
+  }
+
+  const dadosPaciente: Prisma.PacienteUpdateInput = {
+    numeroProntuario: input.numeroProntuario,
+    cns: input.cns,
+    cpf: input.cpf,
+    nome: input.nome,
+    nomeSocial: input.nomeSocial,
+    dataNascimento: input.dataNascimento,
+    filiacao: input.filiacao,
+    identidadeGenero: input.identidadeGenero,
+    identidadeGeneroDescricao: input.identidadeGeneroDescricao,
+    etniaCor: input.etniaCor,
+    endereco: input.endereco,
+    bairro: input.bairro,
+    cidade: input.cidade,
+    uf: input.uf,
+    telefone: input.telefone,
+    escolaridadeNivel: input.escolaridadeNivel,
+    escolaridadeSituacao: input.escolaridadeSituacao,
+    estadoCivil: input.estadoCivil,
+    conjuge: input.conjuge,
+    temFilhos: input.temFilhos,
+    qtdFilhos: input.qtdFilhos,
+    gestacoes: input.gestacoes,
+    partos: input.partos,
+    abortos: input.abortos,
+    profissao: input.profissao,
+    situacaoOcupacional: input.situacaoOcupacional,
+    rendaFamiliar: input.rendaFamiliar,
+    resideCom: input.resideCom,
+    idExternoPrefeitura: input.idExternoPrefeitura,
+  };
+
+  const dadosAdmissao: Prisma.AdmissaoUncheckedUpdateInput = {
+    origemId: input.origemId,
+    dataAdmissao: input.dataAdmissao,
+    encaminhamentoDoc: input.encaminhamentoDoc,
+    queixaPrincipal: input.queixaPrincipal,
+    diagnostico: input.diagnostico,
+    comorbidades: input.comorbidades,
+    observacoes: input.observacoes,
+    elegivel: input.elegivel,
+    motivoInelegivel: input.motivoInelegivel,
+  };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.paciente.update({ where: { id: pacienteId }, data: dadosPaciente });
+
+    if (input.responsaveis !== undefined) {
+      await tx.pacienteResponsavel.deleteMany({ where: { pacienteId } });
+      if (input.responsaveis.length > 0) {
+        await tx.pacienteResponsavel.createMany({
+          data: input.responsaveis.map((responsavel) => ({
+            ...responsavel,
+            pacienteId,
+          })),
+        });
+      }
+    }
+
+    if (input.outrasRendas !== undefined) {
+      await tx.pacienteOutraRenda.deleteMany({ where: { pacienteId } });
+      if (input.outrasRendas.length > 0) {
+        await tx.pacienteOutraRenda.createMany({
+          data: input.outrasRendas.map((renda) => ({ ...renda, pacienteId })),
+        });
+      }
+    }
+
+    if (admissaoAtual) {
+      await tx.admissao.update({
+        where: { id: admissaoAtual.id },
+        data: dadosAdmissao,
+      });
+    } else {
+      await tx.admissao.create({
+        data: {
+          pacienteId,
+          origemId,
+          dataAdmissao: input.dataAdmissao ?? new Date(),
+          encaminhamentoDoc: input.encaminhamentoDoc ?? undefined,
+          queixaPrincipal: input.queixaPrincipal ?? undefined,
+          diagnostico: input.diagnostico ?? undefined,
+          comorbidades: input.comorbidades ?? undefined,
+          observacoes: input.observacoes ?? undefined,
+          profissionalId,
+          elegivel: input.elegivel ?? undefined,
+          motivoInelegivel: input.motivoInelegivel ?? undefined,
+        },
+      });
+    }
+
+    if (input.crises !== undefined) {
+      await sincronizarCrises(tx, pacienteId, input.crises, profissionalId);
+    }
+
+    if (input.familia !== undefined) {
+      await sincronizarFamilia(tx, pacienteId, input.familia, profissionalId);
+    }
+
+    if (input.medicamentos !== undefined) {
+      await sincronizarMedicamentos(tx, pacienteId, input.medicamentos, profissionalId);
+    }
+
+    await tx.logAcessoProntuario.create({
+      data: { profissionalId, pacienteId, acao: 'editou' },
+    });
+  });
+
+  return prisma.paciente.findUniqueOrThrow({
+    where: { id: pacienteId },
+    select: { id: true, numeroProntuario: true, nome: true },
+  });
 }
 
 export async function listarPacientes({

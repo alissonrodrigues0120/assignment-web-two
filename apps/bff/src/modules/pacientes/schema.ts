@@ -43,6 +43,7 @@ export const acolhimentoSchema = z.object({
   identidadeGenero: z
     .enum(['mulher_cis', 'mulher_trans', 'homem_cis', 'homem_trans', 'outro'])
     .optional(),
+  identidadeGeneroDescricao: z.string().max(80).optional(),
   etniaCor: z
     .enum(['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informada'])
     .optional(),
@@ -51,7 +52,7 @@ export const acolhimentoSchema = z.object({
   cidade: z.string().max(80).optional(),
   uf: z.string().length(2).optional(),
   telefone: z.string().max(20).optional(),
-  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES']).optional(),
+  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES', 'NE']).optional(),
   escolaridadeSituacao: z.enum(['completo', 'incompleto', 'cursando']).optional(),
   estadoCivil: z
     .enum(['casado', 'solteiro', 'uniao_consensual', 'viuvo', 'separado_divorciado'])
@@ -95,6 +96,93 @@ export const acolhimentoSchema = z.object({
 });
 
 export type AcolhimentoInput = z.infer<typeof acolhimentoSchema>;
+
+// Atualização (PATCH). Diferente da criação, todo campo é opcional e os
+// campos anuláveis aceitam `null` para que o frontend consiga limpá-los.
+// Omitir um campo significa "não alterar"; enviar `null` significa "apagar".
+const textoOpcional = (max: number) => z.string().max(max).nullish();
+const inteiroPequeno = z.number().int().min(0).max(32767).nullish();
+
+const criseAtualizacaoSchema = criseSchema.extend({
+  id: z.string().optional(),
+  dataCrise: z.coerce.date().nullish(),
+});
+
+const familiarAtualizacaoSchema = familiarSchema.extend({
+  id: z.string().optional(),
+  parentesco: z.string().max(50).nullish(),
+});
+
+const medicamentoAtualizacaoSchema = medicamentoSchema.extend({
+  id: z.string().optional(),
+  concentracao: z.string().max(50).nullish(),
+  forma: z.string().max(50).nullish(),
+  posologia: z.string().max(200).nullish(),
+  dataInicio: z.coerce.date().nullish(),
+  dataFim: z.coerce.date().nullish(),
+  ativo: z.boolean().optional(),
+});
+
+export const atualizarPacienteSchema = z.object({
+  // ===== Dados cadastrais (Paciente) =====
+  numeroProntuario: z.string().min(1).max(20).optional(),
+  cns: z.string().length(15).nullish(),
+  cpf: z.string().length(11).nullish(),
+  nome: z.string().min(1).max(150).optional(),
+  nomeSocial: textoOpcional(150),
+  dataNascimento: z.coerce.date().nullish(),
+  filiacao: textoOpcional(300),
+  identidadeGenero: z
+    .enum(['mulher_cis', 'mulher_trans', 'homem_cis', 'homem_trans', 'outro'])
+    .nullish(),
+  identidadeGeneroDescricao: textoOpcional(80),
+  etniaCor: z
+    .enum(['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informada'])
+    .nullish(),
+  endereco: textoOpcional(200),
+  bairro: textoOpcional(80),
+  cidade: textoOpcional(80),
+  uf: z.string().length(2).nullish(),
+  telefone: textoOpcional(20),
+  escolaridadeNivel: z.enum(['IEF1', 'IEF2', 'IEM', 'IES', 'NE']).nullish(),
+  escolaridadeSituacao: z.enum(['completo', 'incompleto', 'cursando']).nullish(),
+  estadoCivil: z
+    .enum(['casado', 'solteiro', 'uniao_consensual', 'viuvo', 'separado_divorciado'])
+    .nullish(),
+  conjuge: textoOpcional(150),
+  temFilhos: z.boolean().nullish(),
+  qtdFilhos: inteiroPequeno,
+  gestacoes: inteiroPequeno,
+  partos: inteiroPequeno,
+  abortos: inteiroPequeno,
+  profissao: textoOpcional(100),
+  situacaoOcupacional: textoOpcional(100),
+  rendaFamiliar: z.number().nonnegative().nullish(),
+  resideCom: textoOpcional(200),
+  idExternoPrefeitura: textoOpcional(50),
+
+  // Omitir mantém a lista atual; enviar [] remove todos.
+  responsaveis: z.array(responsavelSchema).optional(),
+  outrasRendas: z.array(outraRendaSchema).optional(),
+
+  // ===== Admissão mais recente =====
+  origemId: z.number().int().positive().optional(),
+  dataAdmissao: z.coerce.date().optional(),
+  encaminhamentoDoc: textoOpcional(255),
+  queixaPrincipal: z.string().nullish(),
+  diagnostico: z.string().nullish(),
+  comorbidades: z.string().nullish(),
+  observacoes: z.string().nullish(),
+  elegivel: z.boolean().nullish(),
+  motivoInelegivel: z.string().nullish(),
+
+  // ===== Histórico clínico =====
+  crises: z.array(criseAtualizacaoSchema).optional(),
+  familia: z.array(familiarAtualizacaoSchema).optional(),
+  medicamentos: z.array(medicamentoAtualizacaoSchema).optional(),
+});
+
+export type AtualizarPacienteInput = z.infer<typeof atualizarPacienteSchema>;
 
 export const listarPacientesSchema = z.object({
   nome: z.string().max(150).optional(),

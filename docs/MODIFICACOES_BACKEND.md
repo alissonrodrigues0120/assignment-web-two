@@ -217,6 +217,76 @@ const { situacao } = resumoPacientesSchema.parse(req.query);
 
 ---
 
+## 9.1. Ficha de admissão: gênero "outro" e "não estudou" (06/12/2026)
+
+A ficha coletava esses dados, mas o banco não tinha onde guardá-los, e eles se perdiam.
+
+| Mudança | Onde |
+|---------|------|
+| Novo valor `NE` (não estudou) no enum `EscolaridadeNivel`; `null` continua sendo "não informado" | `schema.prisma`, `schema.ts` (criação e PATCH) |
+| Nova coluna `paciente.identidade_genero_descricao` (`VARCHAR(80)`), texto livre quando `identidade_genero = 'outro'` | `schema.prisma`, `schema.ts`, `service.ts` (criação e atualização) |
+| Migration `20261206150000_genero_descricao_escolaridade_ne` | `prisma/migrations/` |
+
+Como o Prisma Client é gerado na imagem, é preciso reconstruir o BFF: `docker compose up --build`.
+
+Também mudou: o FED passou a enviar `telefone` e o telefone do responsável só com dígitos, como já fazia com CPF e CNS. Registros antigos com máscara continuam sendo exibidos corretamente.
+
+---
+
+## 9.2. Agenda: profissionais, escala e horários disponíveis (06/12/2026)
+
+Cada horário da agenda passa a oferecer só profissionais que:
+1. estão na **escala** (`disponibilidade_profissional`) e cujo turno comporta o atendimento inteiro;
+2. têm a **função** que o tipo exige (`tipo_atendimento.funcao_id`; `null` = qualquer função que atende);
+3. estão **livres** pela duração do tipo (`tipo_atendimento.duracao_min`).
+
+### Banco (migration `20261206160000_agenda_profissionais`)
+
+| Mudança | Detalhe |
+|---------|---------|
+| `tipo_atendimento.funcao_id` | FK opcional para `funcao_profissional` |
+| `agendamento.sala` / `agendamento.observacao` | Texto opcional (`VARCHAR(30)` / `TEXT`) |
+| Índice `idx_disponibilidade_profissional_dia` | `(profissional_id, dia_semana)` |
+
+### Novos endpoints
+
+| Método | Rota | Perfil | Descrição |
+|--------|------|--------|-----------|
+| `GET` | `/profissionais?atende=true&inativos=true` | logado | Lista com função e escala (`turnos: [{ diaSemana, inicio, fim }]`) |
+| `GET` | `/profissionais/funcoes` | logado | Funções para o formulário de cadastro |
+| `PATCH` | `/profissionais/:id` | admin | Edita dados, senha, perfil e ativo; o admin não pode se desativar nem trocar o próprio perfil |
+| `PUT` | `/profissionais/:id/disponibilidades` | admin | Substitui a escala semanal; valida `HH:MM`, início < fim e turnos sem sobreposição |
+| `GET` | `/agendamentos/tipos` | logado | Tipos com duração e função |
+| `GET` | `/agendamentos/horarios?data=AAAA-MM-DD&tipoId=&profissionalId=` | logado | Grade do dia em blocos de 30 min, com os profissionais de cada horário e o campo `disponivel` |
+
+### `POST /agendamentos` passou a validar
+
+- data/hora no futuro;
+- função do profissional compatível com o tipo;
+- atendimento inteiro dentro de um turno da escala;
+- conflito com o profissional **e** com o paciente, considerando a duração de cada atendimento. Usa `pg_advisory_xact_lock` por profissional, para dois pedidos simultâneos não passarem juntos;
+- aceita `sala` e `observacao`. `dataHora` deve ser enviado **com fuso** (ex.: `toISOString()`).
+
+`GET /agendamentos` passou a aceitar `take` até 500, para buscar um período inteiro.
+
+### Fuso horário
+
+A escala guarda horas locais (colunas `TIME`). `src/utils/horario.ts` converte usando UTC−3 fixo (America/Fortaleza não tem horário de verão), então o resultado não depende do fuso do servidor.
+
+### Seed
+
+Cria o usuário **admin** (`admin@caps.local`) e os profissionais que atendem, com escala:
+
+| Profissional | E-mail | Escala |
+|--------------|--------|--------|
+| João Psicólogo | `psicologo@caps.local` | seg–sex 13:00–17:00 |
+| Paula Psicóloga | `psicologa@caps.local` | seg–sex 08:00–12:00 |
+| Dra. Helena Costa (Psiquiatra) | `psiquiatra@caps.local` | seg/qua/sex 08:00–12:00, ter 13:00–17:00 |
+
+A escala só é criada para quem ainda não tem nenhuma, então rodar o seed de novo não apaga ajustes feitos pela tela de administração.
+
+---
+
 ## 10. Próximos passos sugeridos (funcionalidades)
 
 1. Módulo de agenda (`Agendamento` + `DisponibilidadeProfissional`) com checagem de sobreposição usando `tipoAtendimento.duracaoMin`.
@@ -295,3 +365,6 @@ Senha para todos: **`caps123456`**
 | `recepcao@caps.local`    | Recepção    |
 | `psicologo@caps.local`   | Técnico     |
 | `coordenacao@caps.local` | Coordenação |
+| `admin@caps.local`       | Admin       |
+| `psicologa@caps.local`   | Técnico     |
+| `psiquiatra@caps.local`  | Técnico     |

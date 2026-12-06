@@ -4,11 +4,11 @@ import {
   LayoutGrid,
   LogOut,
   Plus,
+  UserCog,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
-import { sessao } from '../../lib/api';
 
 interface ItemMenu {
   to: string;
@@ -23,6 +23,9 @@ const ITENS: ItemMenu[] = [
   { to: '/pacientes', rotulo: 'Pacientes', icone: Users },
 ];
 
+// Só para o perfil admin (cadastro de profissionais e escalas).
+const ITEM_ADMIN: ItemMenu = { to: '/profissionais', rotulo: 'Profissionais', icone: UserCog };
+
 const PERFIS_SEM_AGENDA = new Set<string>([
   'psicologia',
   'psicologo',
@@ -31,14 +34,18 @@ const PERFIS_SEM_AGENDA = new Set<string>([
 ]);
 
 export default function Sidebar() {
-  const { usuario, perfilId } = useData();
+  const { usuario, perfilId, encerrarSessao } = useData();
   const navigate = useNavigate();
 
   const esconderAgenda = PERFIS_SEM_AGENDA.has(perfilId);
-  const itensVisiveis = ITENS.filter((item) => !(esconderAgenda && item.to === '/agenda'));
+  const itensVisiveis = [
+    ...ITENS.filter((item) => !(esconderAgenda && item.to === '/agenda')),
+    ...(usuario.perfilAcesso === 'admin' ? [ITEM_ADMIN] : []),
+  ];
 
   const sair = () => {
-    sessao.limpar();
+    // Apaga o token e limpa da memória os dados deste usuário.
+    encerrarSessao();
     navigate('/login', { replace: true });
   };
 

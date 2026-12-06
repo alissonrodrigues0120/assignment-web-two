@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import FolhaEvolucao from '../components/FolhaEvolucao';
@@ -8,6 +8,7 @@ import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
 import type { Situacao } from '../../compartilhado/types';
+import { fmtTelefone } from '../../compartilhado/utils/format';
 
 interface CampoProps {
   rotulo: string;
@@ -64,7 +65,15 @@ export default function PacienteDetalhe() {
 
   return (
     <>
-      <PageHeader eyebrow="Ficha do paciente" title={paciente.nome}>
+      <PageHeader
+        eyebrow="Ficha do paciente"
+        title={paciente.nome}
+        actions={
+          <Link to={`/pacientes/${paciente.id}/editar`} className="btn">
+            <Pencil size={16} /> Editar ficha
+          </Link>
+        }
+      >
         <Link to="/pacientes" className="link-mono back-link">
           <ArrowLeft size={14} /> Voltar aos pacientes
         </Link>
@@ -86,7 +95,7 @@ export default function PacienteDetalhe() {
                   : '–'}
               </Campo>
               <Campo rotulo="Cartão SUS" mono>{paciente.cns ?? '–'}</Campo>
-              <Campo rotulo="Telefone / WhatsApp">{paciente.telefone ?? '–'}</Campo>
+              <Campo rotulo="Telefone / WhatsApp">{fmtTelefone(paciente.telefone)}</Campo>
               <Campo rotulo="Como chegou">{paciente.admissoes[0]?.origem.nome ?? '–'}</Campo>
             </div>
           </section>
