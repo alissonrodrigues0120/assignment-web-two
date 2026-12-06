@@ -12,6 +12,7 @@ export interface TurnoEscala {
 
 const ESCALA: TurnoEscala[] = [
   { dias: [1, 2, 3, 4, 5], inicio: '08:00', fim: '12:00', profissional: 'Dra. Helena Costa' },
+  { dias: [1, 2, 3, 4, 5], inicio: '13:00', fim: '17:00', profissional: 'João Psicólogo' },
   { dias: [1, 3, 5], inicio: '12:00', fim: '12:30', profissional: 'Dr. Álisson Moura' },
   { dias: [2, 4], inicio: '12:00', fim: '12:30', profissional: 'Camila Freitas' },
 ];
@@ -31,7 +32,6 @@ const minutosDe = (hhmm: string) => {
 
 export const foiCancelado = (status: string) => normalizar(status).includes('cancel');
 export const foiFalta = (status: string) => normalizar(status).includes('falt');
-
 
 const ESCALA_EFETIVA: TurnoEscala[] = (() => {
   const validos = ESCALA.filter((t) => PROFISSIONAIS.some((p) => p.nome === t.profissional));

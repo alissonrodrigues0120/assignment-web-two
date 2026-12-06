@@ -133,10 +133,10 @@ export default function Painel() {
           <section className="card">
             <h2 className="card__title">Ações rápidas</h2>
             <div className="quick-actions">
-              <button className="quick" onClick={() => abrirAgendamento()}>
+              <Link className="quick" to="/agenda" state={{ focarCalendario: true }}>
                 <CalendarPlus size={18} />
                 <span><strong>Novo agendamento</strong><small>Agenda única do CAPS</small></span>
-              </button>
+              </Link>
               <Link className="quick" to="/ficha-admissao">
                 <UserPlus size={18} />
                 <span><strong>Cadastrar paciente</strong><small>Acolhimento de novo paciente</small></span>

@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CalendarPlus, Pencil } from 'lucide-react';
-import { useData } from '../../compartilhado/context/DataContext';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
@@ -9,6 +8,9 @@ import { SITUACOES } from '../../compartilhado/data/mockData';
 import { fmtDataHoraCurta, toneDoStatus } from '../../compartilhado/utils/format';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
 import type { Situacao } from '../../compartilhado/types';
+
+// Rota da tela de Agenda. Confira se é esta mesma no seu Rotas.tsx.
+const ROTA_AGENDA = '/agenda';
 
 interface CampoProps {
   rotulo: string;
@@ -35,7 +37,6 @@ function calcularIdade(dataNascimento?: string | null): string {
 
 export default function PacienteDetalhe() {
   const { id } = useParams<{ id: string }>();
-  const { abrirAgendamento } = useData();
   const [paciente, setPaciente] = useState<PacienteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
@@ -76,9 +77,13 @@ export default function PacienteDetalhe() {
             <Link to={`/pacientes/${paciente.id}/editar`} className="btn">
               <Pencil size={16} /> Editar ficha
             </Link>
-            <button className="btn btn--primary" onClick={() => abrirAgendamento({ pacienteId: paciente.id })}>
+            {/* Leva para a Agenda, já com este paciente escolhido. */}
+            <Link
+              to={`${ROTA_AGENDA}?pacienteId=${encodeURIComponent(paciente.id)}`}
+              className="btn btn--primary"
+            >
               <CalendarPlus size={16} /> Agendar
-            </button>
+            </Link>
           </div>
         }
       >

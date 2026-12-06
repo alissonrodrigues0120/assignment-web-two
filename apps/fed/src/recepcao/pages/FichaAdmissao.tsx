@@ -22,6 +22,8 @@ import {
   type PacienteDetalhe,
 } from '../../lib/api';
 
+// Histórico de crises, histórico familiar e medicamentos não aparecem nesta tela,
+// mas são carregados na edição e reenviados sem alteração, para nunca serem apagados.
 interface CriseForm {
   id?: string;
   dataCrise: string;
@@ -265,7 +267,7 @@ const limites: Partial<Record<Chave, number>> = {
   rendaOutros: 80,
   resideCom: 120,
   queixaPrincipal: 2000,
-  encaminhamentoDoc: 60,
+  encaminhamentoDoc: 120,
   diagnostico: 200,
   comorbidades: 200,
 };
@@ -514,22 +516,15 @@ function validar(
   }
 
   if (!origem) e.origemId = 'Selecione como o paciente chegou ao CAPS.';
-  if (origem?.exigeDocumento && !f.encaminhamentoDoc.trim()) {
+  const ehOutro = origem ? /^outros?$/i.test(origem.nome.trim()) : false;
+  if (ehOutro && !f.encaminhamentoDoc.trim()) {
+    e.encaminhamentoDoc = 'Especifique qual é o encaminhamento.';
+  } else if (origem?.exigeDocumento && !f.encaminhamentoDoc.trim()) {
     e.encaminhamentoDoc = `Encaminhamento via ${origem.nome} exige o documento de encaminhamento.`;
   }
 
   if (f.temDiagnostico === 'sim' && !f.diagnostico.trim()) {
     e.diagnostico = "Informe o diagnóstico ou marque 'Não'.";
-  }
-
-  if (f.crises.some((crise) => !crise.descricao.trim())) {
-    e.crises = 'Descreva todas as crises ou remova as linhas vazias.';
-  }
-  if (f.familia.some((item) => !item.descricao.trim())) {
-    e.familia = 'Descreva todos os históricos familiares ou remova as linhas vazias.';
-  }
-  if (f.medicamentos.some((item) => !item.nome.trim())) {
-    e.medicamentos = 'Informe o medicamento em todas as linhas ou remova as linhas vazias.';
   }
 
   return e;
@@ -786,6 +781,9 @@ export default function FichaAdmissao() {
 
   const origemSelecionada = origens.find((origem) => String(origem.id) === f.origemId);
   const exigeDoc = origemSelecionada?.exigeDocumento ?? false;
+  // "Outro" pede para escrever qual é o encaminhamento (usa o mesmo campo do documento).
+  const ehOutro = /^outros?$/i.test(origemSelecionada?.nome.trim() ?? '');
+  const mostraDoc = exigeDoc || ehOutro;
   const mostraObstetrico = f.genero !== 'homem';
   const temConjuge = f.estadoCivil === 'casado' || f.estadoCivil === 'uniao_consensual';
 
@@ -806,55 +804,6 @@ export default function FichaAdmissao() {
     'aria-invalid': erroDe(k) ? (true as const) : undefined,
     'aria-describedby': erroDe(k) ? `f-${k}-erro` : undefined,
   });
-
-  const atualizarCrise = (indice: number, dados: Partial<CriseForm>) =>
-    setF((p) => ({
-      ...p,
-      crises: p.crises.map((item, i) => (i === indice ? { ...item, ...dados } : item)),
-    }));
-  const removerCrise = (indice: number) =>
-    setF((p) => ({ ...p, crises: p.crises.filter((_, i) => i !== indice) }));
-  const adicionarCrise = () =>
-    setF((p) => ({
-      ...p,
-      crises: [...p.crises, { dataCrise: '', descricao: '', houveInternacao: false }],
-    }));
-
-  const atualizarFamiliar = (indice: number, dados: Partial<FamiliarForm>) =>
-    setF((p) => ({
-      ...p,
-      familia: p.familia.map((item, i) => (i === indice ? { ...item, ...dados } : item)),
-    }));
-  const removerFamiliar = (indice: number) =>
-    setF((p) => ({ ...p, familia: p.familia.filter((_, i) => i !== indice) }));
-  const adicionarFamiliar = () =>
-    setF((p) => ({ ...p, familia: [...p.familia, { parentesco: '', descricao: '' }] }));
-
-  const atualizarMedicamento = (indice: number, dados: Partial<MedicamentoForm>) =>
-    setF((p) => ({
-      ...p,
-      medicamentos: p.medicamentos.map((item, i) =>
-        i === indice ? { ...item, ...dados } : item
-      ),
-    }));
-  const removerMedicamento = (indice: number) =>
-    setF((p) => ({ ...p, medicamentos: p.medicamentos.filter((_, i) => i !== indice) }));
-  const adicionarMedicamento = () =>
-    setF((p) => ({
-      ...p,
-      medicamentos: [
-        ...p.medicamentos,
-        {
-          nome: '',
-          concentracao: '',
-          forma: '',
-          posologia: '',
-          dataInicio: '',
-          dataFim: '',
-          ativo: true,
-        },
-      ],
-    }));
 
   function reiniciar() {
     setF(criarInicial());
@@ -956,12 +905,13 @@ export default function FichaAdmissao() {
         resideCom: opcional(t(f.resideCom)),
         queixaPrincipal: opcional(t(f.queixaPrincipal)),
         origemId: Number(f.origemId),
-        encaminhamentoDoc: exigeDoc ? opcional(t(f.encaminhamentoDoc)) : undefined,
+        encaminhamentoDoc: mostraDoc ? opcional(t(f.encaminhamentoDoc)) : opcional(undefined),
         diagnostico:
           f.temDiagnostico === 'sim'
             ? opcional(t(f.diagnostico))
             : opcional(undefined),
         comorbidades: opcional(t(f.comorbidades)),
+        // Sem campos na tela: reenviados exatamente como foram carregados.
         crises: f.crises.map((crise) => ({
           id: crise.id,
           dataCrise: opcional(t(crise.dataCrise)),
@@ -1450,21 +1400,21 @@ export default function FichaAdmissao() {
               <Opcoes
                 id="f-origemId"
                 valor={f.origemId}
-                onChange={(v) => up('origemId', v)}
+                onChange={(v) => setF((p) => ({ ...p, origemId: v, encaminhamentoDoc: '' }))}
                 opcoes={origens.map((origem): [string, string] => [String(origem.id), origem.nome])}
               />
             )}
           </Campo>
-          {exigeDoc && (
+          {mostraDoc && (
             <Campo
               chave="encaminhamentoDoc"
-              label={`Documento de encaminhamento (${origemSelecionada?.nome})`}
+              label={ehOutro ? 'Qual encaminhamento?' : `Documento de encaminhamento (${origemSelecionada?.nome})`}
               obrigatorio
               erro={erroDe('encaminhamentoDoc')}
             >
               <input
                 className={entrada}
-                placeholder="Nº ou identificação do documento"
+                placeholder={ehOutro ? 'Descreva de onde veio o encaminhamento' : 'Nº ou identificação do documento'}
                 {...bind('encaminhamentoDoc')}
               />
             </Campo>
@@ -1491,242 +1441,6 @@ export default function FichaAdmissao() {
           <Campo chave="comorbidades" label="Comorbidades">
             <input className={entrada} {...bind('comorbidades')} />
           </Campo>
-        </Secao>
-
-        <Secao titulo="Histórico de crises">
-          <div id="f-crises" className="col-span-1 flex flex-col gap-3 md:col-span-6">
-            {f.crises.length === 0 ? (
-              <p className="text-sm text-[#3f6358]">Nenhuma crise registrada.</p>
-            ) : (
-              f.crises.map((crise, indice) => (
-                <div
-                  key={crise.id ?? `crise-${indice}`}
-                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
-                >
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-3">
-                    Data
-                    <input
-                      type="date"
-                      max={dataBase}
-                      className={entrada}
-                      value={crise.dataCrise}
-                      onChange={(e) => atualizarCrise(indice, { dataCrise: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-6">
-                    Descrição
-                    <input
-                      className={entrada}
-                      value={crise.descricao}
-                      placeholder="O que aconteceu?"
-                      onChange={(e) => atualizarCrise(indice, { descricao: e.target.value })}
-                    />
-                  </label>
-                  <div className="flex items-end pb-2 md:col-span-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-[#2f4f46]">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[#124d42]"
-                        checked={crise.houveInternacao}
-                        onChange={(e) =>
-                          atualizarCrise(indice, { houveInternacao: e.target.checked })
-                        }
-                      />
-                      Internação
-                    </label>
-                  </div>
-                  <div className="flex items-end md:col-span-1">
-                    <button
-                      type="button"
-                      onClick={() => removerCrise(indice)}
-                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={adicionarCrise}
-                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
-              >
-                + Adicionar crise
-              </button>
-              {tentou && erros.crises && (
-                <p className="text-xs font-medium text-red-700">{erros.crises}</p>
-              )}
-            </div>
-          </div>
-        </Secao>
-
-        <Secao titulo="Histórico familiar">
-          <div id="f-familia" className="col-span-1 flex flex-col gap-3 md:col-span-6">
-            {f.familia.length === 0 ? (
-              <p className="text-sm text-[#3f6358]">Nenhum histórico familiar registrado.</p>
-            ) : (
-              f.familia.map((item, indice) => (
-                <div
-                  key={item.id ?? `familiar-${indice}`}
-                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
-                >
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-3">
-                    Parentesco
-                    <input
-                      className={entrada}
-                      placeholder="Ex.: mãe, irmão"
-                      value={item.parentesco}
-                      onChange={(e) => atualizarFamiliar(indice, { parentesco: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-8">
-                    Descrição
-                    <input
-                      className={entrada}
-                      placeholder="Histórico familiar relevante"
-                      value={item.descricao}
-                      onChange={(e) => atualizarFamiliar(indice, { descricao: e.target.value })}
-                    />
-                  </label>
-                  <div className="flex items-end md:col-span-1">
-                    <button
-                      type="button"
-                      onClick={() => removerFamiliar(indice)}
-                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={adicionarFamiliar}
-                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
-              >
-                + Adicionar histórico familiar
-              </button>
-              {tentou && erros.familia && (
-                <p className="text-xs font-medium text-red-700">{erros.familia}</p>
-              )}
-            </div>
-          </div>
-        </Secao>
-
-        <Secao titulo="Medicamentos em uso">
-          <div id="f-medicamentos" className="col-span-1 flex flex-col gap-3 md:col-span-6">
-            {f.medicamentos.length === 0 ? (
-              <p className="text-sm text-[#3f6358]">Nenhum medicamento registrado.</p>
-            ) : (
-              f.medicamentos.map((item, indice) => (
-                <div
-                  key={item.id ?? `medicamento-${indice}`}
-                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
-                >
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-4">
-                    Medicamento
-                    <input
-                      className={entrada}
-                      placeholder="Nome do medicamento"
-                      value={item.nome}
-                      onChange={(e) => atualizarMedicamento(indice, { nome: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
-                    Concentração
-                    <input
-                      className={entrada}
-                      placeholder="Ex.: 50mg"
-                      value={item.concentracao}
-                      onChange={(e) =>
-                        atualizarMedicamento(indice, { concentracao: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
-                    Forma
-                    <input
-                      className={entrada}
-                      placeholder="Ex.: comprimido"
-                      value={item.forma}
-                      onChange={(e) => atualizarMedicamento(indice, { forma: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
-                    Início
-                    <input
-                      type="date"
-                      max={dataBase}
-                      className={entrada}
-                      value={item.dataInicio}
-                      onChange={(e) =>
-                        atualizarMedicamento(indice, { dataInicio: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
-                    Fim
-                    <input
-                      type="date"
-                      max={dataBase}
-                      className={entrada}
-                      value={item.dataFim}
-                      onChange={(e) => atualizarMedicamento(indice, { dataFim: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-8">
-                    Posologia
-                    <input
-                      className={entrada}
-                      placeholder="Ex.: 1 comprimido pela manhã"
-                      value={item.posologia}
-                      onChange={(e) =>
-                        atualizarMedicamento(indice, { posologia: e.target.value })
-                      }
-                    />
-                  </label>
-                  <div className="flex items-end pb-2 md:col-span-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-[#2f4f46]">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[#124d42]"
-                        checked={item.ativo}
-                        onChange={(e) =>
-                          atualizarMedicamento(indice, { ativo: e.target.checked })
-                        }
-                      />
-                      Em uso
-                    </label>
-                  </div>
-                  <div className="flex items-end md:col-span-2">
-                    <button
-                      type="button"
-                      onClick={() => removerMedicamento(indice)}
-                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={adicionarMedicamento}
-                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
-              >
-                + Adicionar medicamento
-              </button>
-              {tentou && erros.medicamentos && (
-                <p className="text-xs font-medium text-red-700">{erros.medicamentos}</p>
-              )}
-            </div>
-          </div>
         </Secao>
 
         <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-3 border-t border-[#d5e6e0] bg-white/90 px-4 py-4 backdrop-blur print:hidden">
