@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import FolhaEvolucao from '../components/FolhaEvolucao';
@@ -64,7 +64,15 @@ export default function PacienteDetalhe() {
 
   return (
     <>
-      <PageHeader eyebrow="Ficha do paciente" title={paciente.nome}>
+      <PageHeader
+        eyebrow="Ficha do paciente"
+        title={paciente.nome}
+        actions={
+          <Link to={`/pacientes/${paciente.id}/editar`} className="btn">
+            <Pencil size={16} /> Editar ficha
+          </Link>
+        }
+      >
         <Link to="/pacientes" className="link-mono back-link">
           <ArrowLeft size={14} /> Voltar aos pacientes
         </Link>

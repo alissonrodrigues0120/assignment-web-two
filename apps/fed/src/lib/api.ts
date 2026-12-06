@@ -76,8 +76,60 @@ export interface PacienteDetalhe {
   nomeSocial?: string | null;
   dataNascimento?: string | null;
   cns?: string | null;
+  cpf?: string | null;
+  filiacao?: string | null;
+  identidadeGenero?: string | null;
+  etniaCor?: string | null;
+  endereco?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
   telefone?: string | null;
+  escolaridadeNivel?: string | null;
+  escolaridadeSituacao?: string | null;
+  estadoCivil?: string | null;
+  conjuge?: string | null;
+  temFilhos?: boolean | null;
+  qtdFilhos?: number | null;
+  gestacoes?: number | null;
+  partos?: number | null;
+  abortos?: number | null;
+  profissao?: string | null;
+  situacaoOcupacional?: string | null;
+  rendaFamiliar?: string | number | null;
+  resideCom?: string | null;
+  idExternoPrefeitura?: string | null;
+  responsaveis?: Array<{
+    id?: string;
+    nome: string;
+    parentesco?: string | null;
+    telefone?: string | null;
+    principal: boolean;
+  }>;
+  outrasRendas?: Array<{
+    id?: string;
+    tipo: string;
+    descricao?: string | null;
+  }>;
+  historicoCrises?: Array<{
+    id: string;
+    dataCrise?: string | null;
+    descricao: string;
+    houveInternacao?: boolean | null;
+  }>;
+  historicoFamiliar?: Array<{
+    id: string;
+    parentesco?: string | null;
+    descricao: string;
+  }>;
   admissoes: Array<{
+    id?: string;
+    origemId?: number;
+    dataAdmissao?: string | null;
+    encaminhamentoDoc?: string | null;
+    queixaPrincipal?: string | null;
+    diagnostico?: string | null;
+    comorbidades?: string | null;
     origem: { nome: string };
   }>;
   situacoes: Array<{
@@ -90,8 +142,17 @@ export interface PacienteDetalhe {
     equipe: Array<{ profissional: { id: string; nome: string } }>;
   }>;
   medicamentos: Array<{
-    medicamento: { nome: string; concentracao?: string | null };
+    id?: string;
+    medicamentoId?: string;
     posologia?: string | null;
+    dataInicio?: string | null;
+    dataFim?: string | null;
+    ativo?: boolean;
+    medicamento: {
+      nome: string;
+      concentracao?: string | null;
+      forma?: string | null;
+    };
   }>;
   agendamentos: Array<{
     id: string;
@@ -121,6 +182,12 @@ export interface PacienteCriado {
 export const registrarAcolhimento = (dados: Record<string, unknown>) =>
   req<PacienteCriado>('/pacientes/acolhimento', {
     method: 'POST',
+    body: JSON.stringify(dados),
+  });
+
+export const atualizarPaciente = (id: string, dados: Record<string, unknown>) =>
+  req<PacienteCriado>(`/pacientes/${id}`, {
+    method: 'PATCH',
     body: JSON.stringify(dados),
   });
 

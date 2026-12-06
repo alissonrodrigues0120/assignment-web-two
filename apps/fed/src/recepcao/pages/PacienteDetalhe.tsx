@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarPlus } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Pencil } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
@@ -72,9 +72,14 @@ export default function PacienteDetalhe() {
         eyebrow="Ficha do paciente"
         title={paciente.nome}
         actions={
-          <button className="btn btn--primary" onClick={() => abrirAgendamento({ pacienteId: paciente.id })}>
-            <CalendarPlus size={16} /> Agendar
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link to={`/pacientes/${paciente.id}/editar`} className="btn">
+              <Pencil size={16} /> Editar ficha
+            </Link>
+            <button className="btn btn--primary" onClick={() => abrirAgendamento({ pacienteId: paciente.id })}>
+              <CalendarPlus size={16} /> Agendar
+            </button>
+          </div>
         }
       >
         <Link to="/pacientes" className="link-mono back-link">

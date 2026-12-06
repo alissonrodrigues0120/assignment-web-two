@@ -7,20 +7,48 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Printer, Save } from 'lucide-react';
 import { useData } from '../../compartilhado/context/DataContext';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import {
   ApiError,
+  atualizarPaciente,
+  buscarPaciente,
   listarOrigens,
   registrarAcolhimento,
   type Origem as OrigemEncaminhamento,
   type PacienteCriado,
+  type PacienteDetalhe,
 } from '../../lib/api';
+
+interface CriseForm {
+  id?: string;
+  dataCrise: string;
+  descricao: string;
+  houveInternacao: boolean;
+}
+
+interface FamiliarForm {
+  id?: string;
+  parentesco: string;
+  descricao: string;
+}
+
+interface MedicamentoForm {
+  id?: string;
+  nome: string;
+  concentracao: string;
+  forma: string;
+  posologia: string;
+  dataInicio: string;
+  dataFim: string;
+  ativo: boolean;
+}
 
 interface Form {
   numeroProntuario: string;
+  dataAdmissao: string;
   cns: string;
   cpf: string;
   nome: string;
@@ -60,6 +88,9 @@ interface Form {
   temDiagnostico: string;
   diagnostico: string;
   comorbidades: string;
+  crises: CriseForm[];
+  familia: FamiliarForm[];
+  medicamentos: MedicamentoForm[];
 }
 
 type Chave = { [K in keyof Form]: Form[K] extends string ? K : never }[keyof Form];
@@ -67,6 +98,7 @@ type Erros = Partial<Record<keyof Form, string>>;
 
 const criarInicial = (): Form => ({
   numeroProntuario: '',
+  dataAdmissao: dataLocalIso(),
   cns: '',
   cpf: '',
   nome: '',
@@ -106,6 +138,9 @@ const criarInicial = (): Form => ({
   temDiagnostico: '',
   diagnostico: '',
   comorbidades: '',
+  crises: [],
+  familia: [],
+  medicamentos: [],
 });
 
 /* ------------------------------------------------------------------ */
@@ -292,13 +327,134 @@ function calcularIdade(nasc: string, hojeIso: string) {
   return `${a} ${a === 1 ? 'ano' : 'anos'}`;
 }
 
+/* ------------------------------------------------------------------ */
+/* Conversão da API para o formulário (modo edição)                    */
+/* ------------------------------------------------------------------ */
+
+function formatarMoeda(valor?: string | number | null): string {
+  if (valor === null || valor === undefined || valor === '') return '';
+  const numero = typeof valor === 'number' ? valor : Number(valor);
+  if (!Number.isFinite(numero)) return '';
+  return numero.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function separarFiliacao(filiacao?: string | null) {
+  if (!filiacao) return { nomeMae: '', nomePai: '' };
+  const mae = filiacao.match(/(?:^|;\s*)M[ãa]e:\s*([^;]*)/i)?.[1]?.trim() ?? '';
+  const pai = filiacao.match(/(?:^|;\s*)Pai:\s*([^;]*)/i)?.[1]?.trim() ?? '';
+  // Registros antigos podem ter a filiação como texto livre.
+  if (!mae && !pai) return { nomeMae: filiacao.trim(), nomePai: '' };
+  return { nomeMae: mae, nomePai: pai };
+}
+
+function generoDeIdentidade(valor?: string | null) {
+  if (!valor) return { genero: '', trans: false, generoOutro: '' };
+  if (valor === 'outro') return { genero: 'outro', trans: false, generoOutro: '' };
+  const [genero, variante] = valor.split('_');
+  return { genero, trans: variante === 'trans', generoOutro: '' };
+}
+
+function formDePaciente(paciente: PacienteDetalhe): Form {
+  const inicial = criarInicial();
+  const admissao = paciente.admissoes?.[0];
+  const filiacao = separarFiliacao(paciente.filiacao);
+  const genero = generoDeIdentidade(paciente.identidadeGenero);
+  const responsavel =
+    paciente.responsaveis?.find((item) => item.principal) ??
+    paciente.responsaveis?.[0];
+  const outrasRendas = paciente.outrasRendas ?? [];
+
+  return {
+    ...inicial,
+    numeroProntuario: paciente.numeroProntuario ?? '',
+    dataAdmissao: admissao?.dataAdmissao
+      ? admissao.dataAdmissao.slice(0, 10)
+      : inicial.dataAdmissao,
+    cns: somenteDigitos(paciente.cns ?? ''),
+    cpf: somenteDigitos(paciente.cpf ?? ''),
+    nome: paciente.nome ?? '',
+    nomeSocial: paciente.nomeSocial ?? '',
+    dataNascimento: paciente.dataNascimento?.slice(0, 10) ?? '',
+    ...genero,
+    etniaCor: paciente.etniaCor ?? '',
+    nomeMae: filiacao.nomeMae,
+    nomePai: filiacao.nomePai,
+    endereco: paciente.endereco ?? '',
+    bairro: paciente.bairro ?? '',
+    cidade: paciente.cidade ?? inicial.cidade,
+    uf: paciente.uf ?? inicial.uf,
+    telefone: paciente.telefone ? mascaraTelefone(paciente.telefone) : '',
+    escolaridadeNivel: paciente.escolaridadeNivel ?? '',
+    escolaridadeSituacao: paciente.escolaridadeSituacao ?? '',
+    estadoCivil: paciente.estadoCivil ?? '',
+    conjuge: paciente.conjuge ?? '',
+    temFilhos:
+      paciente.temFilhos === null || paciente.temFilhos === undefined
+        ? ''
+        : paciente.temFilhos
+          ? 'sim'
+          : 'nao',
+    qtdFilhos: paciente.qtdFilhos != null ? String(paciente.qtdFilhos) : '',
+    gestacoes: paciente.gestacoes != null ? String(paciente.gestacoes) : '',
+    partos: paciente.partos != null ? String(paciente.partos) : '',
+    abortos: paciente.abortos != null ? String(paciente.abortos) : '',
+    respNome: responsavel?.nome ?? '',
+    respTelefone: responsavel?.telefone
+      ? mascaraTelefone(responsavel.telefone)
+      : '',
+    profissao: paciente.profissao ?? '',
+    situacaoOcupacional: paciente.situacaoOcupacional ?? '',
+    rendaFamiliar: formatarMoeda(paciente.rendaFamiliar),
+    rendas: outrasRendas.map((item) => item.tipo),
+    rendaOutros:
+      outrasRendas.find((item) => item.tipo === 'OUTROS')?.descricao ?? '',
+    resideCom: paciente.resideCom ?? '',
+    queixaPrincipal: admissao?.queixaPrincipal ?? '',
+    origemId: admissao?.origemId != null ? String(admissao.origemId) : '',
+    encaminhamentoDoc: admissao?.encaminhamentoDoc ?? '',
+    temDiagnostico: admissao?.diagnostico ? 'sim' : 'nao',
+    diagnostico: admissao?.diagnostico ?? '',
+    comorbidades: admissao?.comorbidades ?? '',
+    crises: (paciente.historicoCrises ?? []).map((crise) => ({
+      id: crise.id,
+      dataCrise: crise.dataCrise?.slice(0, 10) ?? '',
+      descricao: crise.descricao,
+      houveInternacao: Boolean(crise.houveInternacao),
+    })),
+    familia: (paciente.historicoFamiliar ?? []).map((item) => ({
+      id: item.id,
+      parentesco: item.parentesco ?? '',
+      descricao: item.descricao,
+    })),
+    medicamentos: (paciente.medicamentos ?? []).map((item) => ({
+      id: item.id,
+      nome: item.medicamento.nome,
+      concentracao: item.medicamento.concentracao ?? '',
+      forma: item.medicamento.forma ?? '',
+      posologia: item.posologia ?? '',
+      dataInicio: item.dataInicio?.slice(0, 10) ?? '',
+      dataFim: item.dataFim?.slice(0, 10) ?? '',
+      ativo: item.ativo ?? true,
+    })),
+  };
+}
+
 // A ordem em que os erros são inseridos segue a ordem dos campos na tela
 // (o primeiro erro é o campo que recebe o foco ao tentar salvar).
-function validar(f: Form, origem: OrigemEncaminhamento | undefined, hojeIso: string): Erros {
+function validar(
+  f: Form,
+  origem: OrigemEncaminhamento | undefined,
+  hojeIso: string,
+  editando = false
+): Erros {
   const e: Erros = {};
   const cpf = somenteDigitos(f.cpf);
   if (!cpf) {
-    e.cpf = 'Informe o CPF.';
+    // Em edição, pacientes antigos podem não ter CPF/CNS cadastrados.
+    if (!editando) e.cpf = 'Informe o CPF.';
   } else {
     if (cpf.length !== 11) e.cpf = 'O CPF deve ter 11 dígitos.';
     else if (!cpfValido(cpf)) e.cpf = 'CPF inválido. Confira os números.';
@@ -306,7 +462,7 @@ function validar(f: Form, origem: OrigemEncaminhamento | undefined, hojeIso: str
 
   const cns = somenteDigitos(f.cns);
   if (!cns) {
-    e.cns = 'Informe o CNS (Cartão Nacional de Saúde).';
+    if (!editando) e.cns = 'Informe o CNS (Cartão Nacional de Saúde).';
   } else {
     if (cns.length !== 15) e.cns = 'O CNS deve ter 15 dígitos.';
     else if (!cnsValido(cns)) e.cns = 'CNS inválido. Confira os números.';
@@ -320,7 +476,9 @@ function validar(f: Form, origem: OrigemEncaminhamento | undefined, hojeIso: str
 
   if (f.nome.trim().length < 3) e.nome = 'Informe o nome completo do paciente.';
 
-  if (f.genero === 'outro' && !f.generoOutro.trim()) e.generoOutro = 'Especifique o gênero.';
+  if (!editando && f.genero === 'outro' && !f.generoOutro.trim()) {
+    e.generoOutro = 'Especifique o gênero.';
+  }
 
   if (f.uf && !UFS.includes(f.uf)) e.uf = 'UF inválida.';
 
@@ -362,6 +520,16 @@ function validar(f: Form, origem: OrigemEncaminhamento | undefined, hojeIso: str
 
   if (f.temDiagnostico === 'sim' && !f.diagnostico.trim()) {
     e.diagnostico = "Informe o diagnóstico ou marque 'Não'.";
+  }
+
+  if (f.crises.some((crise) => !crise.descricao.trim())) {
+    e.crises = 'Descreva todas as crises ou remova as linhas vazias.';
+  }
+  if (f.familia.some((item) => !item.descricao.trim())) {
+    e.familia = 'Descreva todos os históricos familiares ou remova as linhas vazias.';
+  }
+  if (f.medicamentos.some((item) => !item.nome.trim())) {
+    e.medicamentos = 'Informe o medicamento em todas as linhas ou remova as linhas vazias.';
   }
 
   return e;
@@ -505,9 +673,11 @@ function focarCampo(chave: string) {
 /* ------------------------------------------------------------------ */
 
 export default function FichaAdmissao() {
-  const { pacientes, agendamentos } = useData();
+  const { pacientes, agendamentos, recarregarPacientes } = useData();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { id: pacienteEdicaoId } = useParams<{ id: string }>();
+  const editando = Boolean(pacienteEdicaoId);
 
   const dataBase = dataLocalIso();
   const pacienteId = searchParams.get('pacienteId');
@@ -523,10 +693,38 @@ export default function FichaAdmissao() {
   const [erroApi, setErroApi] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [salvo, setSalvo] = useState<PacienteCriado | null>(null);
+  const [carregandoEdicao, setCarregandoEdicao] = useState(editando);
+  const [erroEdicao, setErroEdicao] = useState<string | null>(null);
 
   // Evita que o pré-preenchimento sobrescreva o que a pessoa já digitou.
   const pacienteAplicado = useRef<string | null>(null);
   const agendamentoAplicado = useRef<string | null>(null);
+
+  // No modo edição, busca a ficha completa (a listagem só tem os dados do card).
+  useEffect(() => {
+    if (!pacienteEdicaoId) return;
+    let ativo = true;
+    setCarregandoEdicao(true);
+    setErroEdicao(null);
+
+    buscarPaciente(pacienteEdicaoId)
+      .then((paciente) => {
+        if (ativo) setF(formDePaciente(paciente));
+      })
+      .catch((err: unknown) => {
+        if (!ativo) return;
+        setErroEdicao(
+          err instanceof ApiError ? err.message : 'Não foi possível carregar a ficha do paciente.'
+        );
+      })
+      .finally(() => {
+        if (ativo) setCarregandoEdicao(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [pacienteEdicaoId]);
 
   useEffect(() => {
     let ativo = true;
@@ -556,6 +754,8 @@ export default function FichaAdmissao() {
 
   // Dados do paciente e do agendamento: aplicados uma única vez cada.
   useEffect(() => {
+    if (editando) return;
+
     const pac =
       pacienteId && pacienteAplicado.current !== pacienteId
         ? pacientes.find((p) => p.id === pacienteId)
@@ -580,7 +780,7 @@ export default function FichaAdmissao() {
       agendamentoAplicado.current = agendamentoId;
       setF((prev) => ({ ...prev, queixaPrincipal: ag.obs ?? prev.queixaPrincipal }));
     }
-  }, [pacienteId, agendamentoId, pacientes, agendamentos]);
+  }, [pacienteId, agendamentoId, pacientes, agendamentos, editando]);
 
   const up = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
 
@@ -589,7 +789,7 @@ export default function FichaAdmissao() {
   const mostraObstetrico = f.genero !== 'homem';
   const temConjuge = f.estadoCivil === 'casado' || f.estadoCivil === 'uniao_consensual';
 
-  const erros = validar(f, origemSelecionada, dataBase);
+  const erros = validar(f, origemSelecionada, dataBase, editando);
   const listaErros = Object.entries(erros) as [keyof Form, string][];
   const erroDe = (k: keyof Form) => (erros[k] && (tentou || tocados[k]) ? erros[k] : undefined);
 
@@ -606,6 +806,55 @@ export default function FichaAdmissao() {
     'aria-invalid': erroDe(k) ? (true as const) : undefined,
     'aria-describedby': erroDe(k) ? `f-${k}-erro` : undefined,
   });
+
+  const atualizarCrise = (indice: number, dados: Partial<CriseForm>) =>
+    setF((p) => ({
+      ...p,
+      crises: p.crises.map((item, i) => (i === indice ? { ...item, ...dados } : item)),
+    }));
+  const removerCrise = (indice: number) =>
+    setF((p) => ({ ...p, crises: p.crises.filter((_, i) => i !== indice) }));
+  const adicionarCrise = () =>
+    setF((p) => ({
+      ...p,
+      crises: [...p.crises, { dataCrise: '', descricao: '', houveInternacao: false }],
+    }));
+
+  const atualizarFamiliar = (indice: number, dados: Partial<FamiliarForm>) =>
+    setF((p) => ({
+      ...p,
+      familia: p.familia.map((item, i) => (i === indice ? { ...item, ...dados } : item)),
+    }));
+  const removerFamiliar = (indice: number) =>
+    setF((p) => ({ ...p, familia: p.familia.filter((_, i) => i !== indice) }));
+  const adicionarFamiliar = () =>
+    setF((p) => ({ ...p, familia: [...p.familia, { parentesco: '', descricao: '' }] }));
+
+  const atualizarMedicamento = (indice: number, dados: Partial<MedicamentoForm>) =>
+    setF((p) => ({
+      ...p,
+      medicamentos: p.medicamentos.map((item, i) =>
+        i === indice ? { ...item, ...dados } : item
+      ),
+    }));
+  const removerMedicamento = (indice: number) =>
+    setF((p) => ({ ...p, medicamentos: p.medicamentos.filter((_, i) => i !== indice) }));
+  const adicionarMedicamento = () =>
+    setF((p) => ({
+      ...p,
+      medicamentos: [
+        ...p.medicamentos,
+        {
+          nome: '',
+          concentracao: '',
+          forma: '',
+          posologia: '',
+          dataInicio: '',
+          dataFim: '',
+          ativo: true,
+        },
+      ],
+    }));
 
   function reiniciar() {
     setF(criarInicial());
@@ -639,62 +888,109 @@ export default function FichaAdmissao() {
 
     setEnviando(true);
     try {
+      // Na edição: null limpa o campo e undefined mantém o valor atual.
+      // Na criação: undefined simplesmente não envia o campo.
+      const opcional = <T,>(valor: T | null | undefined): T | null | undefined =>
+        editando ? (valor ?? null) : valor;
+
+      const identidadeGenero = !f.genero
+        ? undefined
+        : f.genero === 'outro'
+          ? 'outro'
+          : `${f.genero}_${f.trans ? 'trans' : 'cis'}`;
+
       const payload = {
         numeroProntuario: t(f.numeroProntuario),
-        dataAdmissao: dataBase,
-        cns: digitos(f.cns),
-        cpf: digitos(f.cpf),
+        dataAdmissao: t(f.dataAdmissao),
+        cns: opcional(digitos(f.cns) || undefined),
+        cpf: opcional(digitos(f.cpf) || undefined),
         nome: f.nome.trim(),
-        nomeSocial: t(f.nomeSocial),
-        dataNascimento: t(f.dataNascimento),
+        nomeSocial: opcional(t(f.nomeSocial)),
+        dataNascimento: opcional(t(f.dataNascimento)),
         // O backend recebe um único texto de filiação, ex.: "Mãe: Maria; Pai: João"
-        filiacao:
+        filiacao: opcional(
           [
             t(f.nomeMae) && `Mãe: ${f.nomeMae.trim()}`,
             t(f.nomePai) && `Pai: ${f.nomePai.trim()}`,
           ]
             .filter(Boolean)
-            .join('; ') || undefined,
-        identidadeGenero: !f.genero
-          ? undefined
-          : f.genero === 'outro'
-            ? t(f.generoOutro)
-            : `${f.genero}_${f.trans ? 'trans' : 'cis'}`,
-        etniaCor: t(f.etniaCor),
-        endereco: t(f.endereco),
-        bairro: t(f.bairro),
-        cidade: t(f.cidade),
-        uf: t(f.uf.toUpperCase()),
-        telefone: t(f.telefone),
-        escolaridadeNivel: f.escolaridadeNivel === 'NE' ? undefined : t(f.escolaridadeNivel),
+            .join('; ') || undefined
+        ),
+        identidadeGenero: opcional(identidadeGenero),
+        etniaCor: opcional(t(f.etniaCor)),
+        endereco: opcional(t(f.endereco)),
+        bairro: opcional(t(f.bairro)),
+        cidade: opcional(t(f.cidade)),
+        uf: opcional(t(f.uf.toUpperCase())),
+        telefone: opcional(t(f.telefone)),
+        escolaridadeNivel:
+          f.escolaridadeNivel === 'NE'
+            ? opcional(undefined)
+            : opcional(t(f.escolaridadeNivel)),
         escolaridadeSituacao:
-          f.escolaridadeNivel === 'NE' ? undefined : t(f.escolaridadeSituacao),
-        estadoCivil: t(f.estadoCivil),
-        conjuge: temConjuge ? t(f.conjuge) : undefined,
-        temFilhos: f.temFilhos ? f.temFilhos === 'sim' : undefined,
-        qtdFilhos: f.temFilhos === 'sim' ? inteiro(f.qtdFilhos) : undefined,
-        gestacoes: mostraObstetrico ? inteiro(f.gestacoes) : undefined,
-        partos: mostraObstetrico ? inteiro(f.partos) : undefined,
-        abortos: mostraObstetrico ? inteiro(f.abortos) : undefined,
+          f.escolaridadeNivel === 'NE'
+            ? opcional(undefined)
+            : opcional(t(f.escolaridadeSituacao)),
+        estadoCivil: opcional(t(f.estadoCivil)),
+        conjuge: temConjuge ? opcional(t(f.conjuge)) : opcional(undefined),
+        temFilhos: f.temFilhos ? opcional(f.temFilhos === 'sim') : opcional(undefined),
+        qtdFilhos:
+          f.temFilhos === 'sim'
+            ? opcional(inteiro(f.qtdFilhos))
+            : opcional(undefined),
+        gestacoes: mostraObstetrico
+          ? opcional(inteiro(f.gestacoes))
+          : opcional(undefined),
+        partos: mostraObstetrico ? opcional(inteiro(f.partos)) : opcional(undefined),
+        abortos: mostraObstetrico ? opcional(inteiro(f.abortos)) : opcional(undefined),
         responsaveis: f.respNome.trim()
           ? [{ nome: f.respNome.trim(), telefone: t(f.respTelefone), principal: true }]
           : [],
-        profissao: t(f.profissao),
-        situacaoOcupacional: t(f.situacaoOcupacional),
-        rendaFamiliar: moeda(f.rendaFamiliar),
+        profissao: opcional(t(f.profissao)),
+        situacaoOcupacional: opcional(t(f.situacaoOcupacional)),
+        rendaFamiliar: opcional(moeda(f.rendaFamiliar)),
         outrasRendas: f.rendas.map((tipo) => ({
           tipo,
-          descricao: tipo === 'OUTROS' ? t(f.rendaOutros) : undefined,
+          descricao: tipo === 'OUTROS' ? opcional(t(f.rendaOutros)) : undefined,
         })),
-        resideCom: t(f.resideCom),
-        queixaPrincipal: t(f.queixaPrincipal),
+        resideCom: opcional(t(f.resideCom)),
+        queixaPrincipal: opcional(t(f.queixaPrincipal)),
         origemId: Number(f.origemId),
-        encaminhamentoDoc: exigeDoc ? t(f.encaminhamentoDoc) : undefined,
-        diagnostico: f.temDiagnostico === 'sim' ? t(f.diagnostico) : undefined,
-        comorbidades: t(f.comorbidades),
+        encaminhamentoDoc: exigeDoc ? opcional(t(f.encaminhamentoDoc)) : undefined,
+        diagnostico:
+          f.temDiagnostico === 'sim'
+            ? opcional(t(f.diagnostico))
+            : opcional(undefined),
+        comorbidades: opcional(t(f.comorbidades)),
+        crises: f.crises.map((crise) => ({
+          id: crise.id,
+          dataCrise: opcional(t(crise.dataCrise)),
+          descricao: crise.descricao.trim(),
+          houveInternacao: crise.houveInternacao,
+        })),
+        familia: f.familia.map((item) => ({
+          id: item.id,
+          parentesco: opcional(t(item.parentesco)),
+          descricao: item.descricao.trim(),
+        })),
+        medicamentos: f.medicamentos.map((item) => ({
+          id: item.id,
+          nome: item.nome.trim(),
+          concentracao: opcional(t(item.concentracao)),
+          forma: opcional(t(item.forma)),
+          posologia: opcional(t(item.posologia)),
+          dataInicio: opcional(t(item.dataInicio)),
+          dataFim: opcional(t(item.dataFim)),
+          ativo: item.ativo,
+        })),
       };
 
-      setSalvo(await registrarAcolhimento(payload));
+      if (editando && pacienteEdicaoId) {
+        setSalvo(await atualizarPaciente(pacienteEdicaoId, payload));
+        recarregarPacientes();
+      } else {
+        setSalvo(await registrarAcolhimento(payload));
+      }
       window.scrollTo({ top: 0 });
     } catch (err) {
       setErroApi(err instanceof ApiError ? err.message : 'Erro ao salvar. Tente novamente.');
@@ -704,32 +1000,81 @@ export default function FichaAdmissao() {
     }
   }
 
+  if (editando && carregandoEdicao) {
+    return (
+      <main className="px-4 py-20 text-center text-[#3f6358]">Carregando ficha…</main>
+    );
+  }
+
+  if (editando && erroEdicao) {
+    return (
+      <main role="alert" className="mx-auto max-w-xl px-4 py-20 text-center">
+        <h1 className="font-serif text-3xl font-semibold text-[#124d42]">
+          Não foi possível carregar a ficha
+        </h1>
+        <p className="mt-3 text-[#3f6358]">{erroEdicao}</p>
+        <button
+          type="button"
+          onClick={() => navigate(`/pacientes/${pacienteEdicaoId}`)}
+          className="mt-8 rounded-lg border border-[#cfe0da] px-5 py-2.5 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+        >
+          Voltar ao prontuário
+        </button>
+      </main>
+    );
+  }
+
   if (salvo) {
     return (
       <main role="status" className="mx-auto max-w-xl px-4 py-20 text-center">
-        <h1 className="font-serif text-3xl font-semibold text-[#124d42]">Ficha registrada</h1>
+        <h1 className="font-serif text-3xl font-semibold text-[#124d42]">
+          {editando ? 'Ficha atualizada' : 'Ficha registrada'}
+        </h1>
         <p className="mt-3 text-[#3f6358]">
-          <strong className="text-[#124d42]">{salvo.nome}</strong> foi admitido(a) com o prontuário{' '}
-          <strong className="text-[#124d42]">{salvo.numeroProntuario}</strong>.
+          {editando ? (
+            <>
+              Os dados de <strong className="text-[#124d42]">{salvo.nome}</strong> foram
+              atualizados. Prontuário{' '}
+              <strong className="text-[#124d42]">{salvo.numeroProntuario}</strong>.
+            </>
+          ) : (
+            <>
+              <strong className="text-[#124d42]">{salvo.nome}</strong> foi admitido(a) com o
+              prontuário{' '}
+              <strong className="text-[#124d42]">{salvo.numeroProntuario}</strong>.
+            </>
+          )}
         </p>
         <div className="mt-8 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="rounded-lg border border-[#cfe0da] px-5 py-2.5 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
-          >
-            Voltar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSalvo(null);
-              reiniciar();
-            }}
-            className="rounded-lg bg-[#124d42] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
-          >
-            Nova ficha
-          </button>
+          {editando ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/pacientes/${pacienteEdicaoId}`)}
+              className="rounded-lg bg-[#124d42] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
+            >
+              Voltar ao prontuário
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="rounded-lg border border-[#cfe0da] px-5 py-2.5 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSalvo(null);
+                  reiniciar();
+                }}
+                className="rounded-lg bg-[#124d42] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34]"
+              >
+                Nova ficha
+              </button>
+            </>
+          )}
         </div>
       </main>
     );
@@ -746,11 +1091,19 @@ export default function FichaAdmissao() {
       >
         <PageHeader
           eyebrow="Prefeitura Municipal de Quixadá · Secretaria Municipal de Saúde · CAPS"
-          title="Ficha de admissão"
-          subtitle="Cadastro e acolhimento inicial"
+          title={editando ? 'Editar ficha' : 'Ficha de admissão'}
+          subtitle={
+            editando ? 'Atualização do cadastro e do acolhimento' : 'Cadastro e acolhimento inicial'
+          }
           actions={
             <>
-              <button type="button" className="btn print:hidden" onClick={() => navigate(-1)}>
+              <button
+                type="button"
+                className="btn print:hidden"
+                onClick={() =>
+                  editando && pacienteEdicaoId ? navigate(`/pacientes/${pacienteEdicaoId}`) : navigate(-1)
+                }
+              >
                 <ArrowLeft size={16} /> Voltar
               </button>
               <button type="button" className="btn print:hidden" onClick={() => window.print()}>
@@ -795,28 +1148,32 @@ export default function FichaAdmissao() {
             <input className={entrada} placeholder="Gerado automaticamente" {...bind('numeroProntuario')} />
           </Campo>
           <Campo chave="dataAdmissao" label="Data de admissão" span="md:col-span-2">
-            <input
-              id="f-dataAdmissao"
-              readOnly
-              tabIndex={-1}
-              className={entradaLeitura}
-              value={dataBase.split('-').reverse().join('/')}
-            />
+            {editando ? (
+              <input type="date" min="1900-01-01" max={dataBase} className={entrada} {...bind('dataAdmissao')} />
+            ) : (
+              <input
+                id="f-dataAdmissao"
+                readOnly
+                tabIndex={-1}
+                className={entradaLeitura}
+                value={dataBase.split('-').reverse().join('/')}
+              />
+            )}
           </Campo>
-          <Campo chave="cpf" label="CPF" obrigatorio span="md:col-span-2" erro={erroDe('cpf')}>
+          <Campo chave="cpf" label="CPF" obrigatorio={!editando} span="md:col-span-2" erro={erroDe('cpf')}>
             <input
               inputMode="numeric"
               placeholder="000.000.000-00"
-              aria-required="true"
+              aria-required={!editando ? 'true' : undefined}
               className={entrada}
               {...bind('cpf')}
             />
           </Campo>
-          <Campo chave="cns" label="CNS (Cartão Nacional de Saúde)" obrigatorio span="md:col-span-3" erro={erroDe('cns')}>
+          <Campo chave="cns" label="CNS (Cartão Nacional de Saúde)" obrigatorio={!editando} span="md:col-span-3" erro={erroDe('cns')}>
             <input
               inputMode="numeric"
               placeholder="000 0000 0000 0000"
-              aria-required="true"
+              aria-required={!editando ? 'true' : undefined}
               className={entrada}
               {...bind('cns')}
             />
@@ -1136,21 +1493,259 @@ export default function FichaAdmissao() {
           </Campo>
         </Secao>
 
+        <Secao titulo="Histórico de crises">
+          <div id="f-crises" className="col-span-1 flex flex-col gap-3 md:col-span-6">
+            {f.crises.length === 0 ? (
+              <p className="text-sm text-[#3f6358]">Nenhuma crise registrada.</p>
+            ) : (
+              f.crises.map((crise, indice) => (
+                <div
+                  key={crise.id ?? `crise-${indice}`}
+                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
+                >
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-3">
+                    Data
+                    <input
+                      type="date"
+                      max={dataBase}
+                      className={entrada}
+                      value={crise.dataCrise}
+                      onChange={(e) => atualizarCrise(indice, { dataCrise: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-6">
+                    Descrição
+                    <input
+                      className={entrada}
+                      value={crise.descricao}
+                      placeholder="O que aconteceu?"
+                      onChange={(e) => atualizarCrise(indice, { descricao: e.target.value })}
+                    />
+                  </label>
+                  <div className="flex items-end pb-2 md:col-span-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-[#2f4f46]">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[#124d42]"
+                        checked={crise.houveInternacao}
+                        onChange={(e) =>
+                          atualizarCrise(indice, { houveInternacao: e.target.checked })
+                        }
+                      />
+                      Internação
+                    </label>
+                  </div>
+                  <div className="flex items-end md:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => removerCrise(indice)}
+                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={adicionarCrise}
+                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+              >
+                + Adicionar crise
+              </button>
+              {tentou && erros.crises && (
+                <p className="text-xs font-medium text-red-700">{erros.crises}</p>
+              )}
+            </div>
+          </div>
+        </Secao>
+
+        <Secao titulo="Histórico familiar">
+          <div id="f-familia" className="col-span-1 flex flex-col gap-3 md:col-span-6">
+            {f.familia.length === 0 ? (
+              <p className="text-sm text-[#3f6358]">Nenhum histórico familiar registrado.</p>
+            ) : (
+              f.familia.map((item, indice) => (
+                <div
+                  key={item.id ?? `familiar-${indice}`}
+                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
+                >
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-3">
+                    Parentesco
+                    <input
+                      className={entrada}
+                      placeholder="Ex.: mãe, irmão"
+                      value={item.parentesco}
+                      onChange={(e) => atualizarFamiliar(indice, { parentesco: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-8">
+                    Descrição
+                    <input
+                      className={entrada}
+                      placeholder="Histórico familiar relevante"
+                      value={item.descricao}
+                      onChange={(e) => atualizarFamiliar(indice, { descricao: e.target.value })}
+                    />
+                  </label>
+                  <div className="flex items-end md:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => removerFamiliar(indice)}
+                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={adicionarFamiliar}
+                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+              >
+                + Adicionar histórico familiar
+              </button>
+              {tentou && erros.familia && (
+                <p className="text-xs font-medium text-red-700">{erros.familia}</p>
+              )}
+            </div>
+          </div>
+        </Secao>
+
+        <Secao titulo="Medicamentos em uso">
+          <div id="f-medicamentos" className="col-span-1 flex flex-col gap-3 md:col-span-6">
+            {f.medicamentos.length === 0 ? (
+              <p className="text-sm text-[#3f6358]">Nenhum medicamento registrado.</p>
+            ) : (
+              f.medicamentos.map((item, indice) => (
+                <div
+                  key={item.id ?? `medicamento-${indice}`}
+                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#d5e6e0] bg-[#f8fcfb] p-3 md:grid-cols-12"
+                >
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-4">
+                    Medicamento
+                    <input
+                      className={entrada}
+                      placeholder="Nome do medicamento"
+                      value={item.nome}
+                      onChange={(e) => atualizarMedicamento(indice, { nome: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
+                    Concentração
+                    <input
+                      className={entrada}
+                      placeholder="Ex.: 50mg"
+                      value={item.concentracao}
+                      onChange={(e) =>
+                        atualizarMedicamento(indice, { concentracao: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
+                    Forma
+                    <input
+                      className={entrada}
+                      placeholder="Ex.: comprimido"
+                      value={item.forma}
+                      onChange={(e) => atualizarMedicamento(indice, { forma: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
+                    Início
+                    <input
+                      type="date"
+                      max={dataBase}
+                      className={entrada}
+                      value={item.dataInicio}
+                      onChange={(e) =>
+                        atualizarMedicamento(indice, { dataInicio: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-2">
+                    Fim
+                    <input
+                      type="date"
+                      max={dataBase}
+                      className={entrada}
+                      value={item.dataFim}
+                      onChange={(e) => atualizarMedicamento(indice, { dataFim: e.target.value })}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium text-[#3f6358] md:col-span-8">
+                    Posologia
+                    <input
+                      className={entrada}
+                      placeholder="Ex.: 1 comprimido pela manhã"
+                      value={item.posologia}
+                      onChange={(e) =>
+                        atualizarMedicamento(indice, { posologia: e.target.value })
+                      }
+                    />
+                  </label>
+                  <div className="flex items-end pb-2 md:col-span-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-[#2f4f46]">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[#124d42]"
+                        checked={item.ativo}
+                        onChange={(e) =>
+                          atualizarMedicamento(indice, { ativo: e.target.checked })
+                        }
+                      />
+                      Em uso
+                    </label>
+                  </div>
+                  <div className="flex items-end md:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => removerMedicamento(indice)}
+                      className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={adicionarMedicamento}
+                className="rounded-lg border border-[#cfe0da] px-4 py-2 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+              >
+                + Adicionar medicamento
+              </button>
+              {tentou && erros.medicamentos && (
+                <p className="text-xs font-medium text-red-700">{erros.medicamentos}</p>
+              )}
+            </div>
+          </div>
+        </Secao>
+
         <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-3 border-t border-[#d5e6e0] bg-white/90 px-4 py-4 backdrop-blur print:hidden">
-          <button
-            type="button"
-            onClick={limpar}
-            className="rounded-lg border border-[#cfe0da] px-5 py-2.5 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
-          >
-            Limpar
-          </button>
+          {!editando && (
+            <button
+              type="button"
+              onClick={limpar}
+              className="rounded-lg border border-[#cfe0da] px-5 py-2.5 text-sm text-[#2f4f46] hover:bg-[#f3f8f6]"
+            >
+              Limpar
+            </button>
+          )}
           <button
             type="submit"
             disabled={enviando}
             className="inline-flex items-center gap-2 rounded-lg bg-[#124d42] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34] disabled:opacity-60"
           >
             <Save size={16} />
-            {enviando ? 'Salvando…' : 'Salvar admissão'}
+            {enviando ? 'Salvando…' : editando ? 'Salvar alterações' : 'Salvar admissão'}
           </button>
         </div>
       </form>

@@ -17,4 +17,5 @@ COPY src ./src
 
 EXPOSE 3000
 
-CMD ["npm", "run", "dev"]
+# Aplica as migrations pendentes e sobe o servidor com hot-reload
+CMD ["sh", "-c", "npx prisma migrate deploy --config prisma7.config.ts && npm run dev"]

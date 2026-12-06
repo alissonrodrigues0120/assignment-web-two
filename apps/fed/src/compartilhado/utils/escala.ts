@@ -12,8 +12,8 @@ export interface TurnoEscala {
 
 const ESCALA: TurnoEscala[] = [
   { dias: [1, 2, 3, 4, 5], inicio: '08:00', fim: '12:00', profissional: 'Dra. Helena Costa' },
-  { dias: [1, 3, 5], inicio: '13:00', fim: '17:00', profissional: 'Dr. Álisson Moura' },
-  { dias: [2, 4], inicio: '13:00', fim: '17:00', profissional: 'Camila Freitas' },
+  { dias: [1, 3, 5], inicio: '12:00', fim: '12:30', profissional: 'Dr. Álisson Moura' },
+  { dias: [2, 4], inicio: '12:00', fim: '12:30', profissional: 'Camila Freitas' },
 ];
 
 export const isoLocal = (d: Date) =>

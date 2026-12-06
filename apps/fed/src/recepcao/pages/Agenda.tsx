@@ -188,16 +188,7 @@ export default function Agenda() {
         actions={
           <>
             <span className="pager-chip">Página {paginaAtual} de {totalPaginas}</span>
-            <button
-              className="btn btn--primary"
-              onClick={() => {
-                setAviso('Escolha um dia no calendário e clique em um horário livre para agendar.');
-                calendarioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-            >
-              <Plus size={16} /> Novo agendamento
-            </button>
-          </>
+         </>
         }
       />
 

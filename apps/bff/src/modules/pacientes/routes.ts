@@ -5,6 +5,7 @@ import { paraBigInt } from '../../utils/ids';
 import { jsonSafe } from '../../utils/json';
 import {
   acolhimentoSchema,
+  atualizarPacienteSchema,
   listarPacientesSchema,
   resumoPacientesSchema,
   avaliacaoEquipeSchema,
@@ -12,6 +13,7 @@ import {
   listarEvolucoesSchema,
 } from './schema';
 import {
+  atualizarPaciente,
   buscarPaciente,
   listarOrigens,
   listarPacientes,
@@ -59,6 +61,18 @@ pacientesRouter.get(
   asyncHandler(async (req, res) => {
     const filtros = listarPacientesSchema.parse(req.query);
     res.json(jsonSafe(await listarPacientes(filtros)));
+  })
+);
+
+pacientesRouter.patch(
+  '/:id',
+  exigirPerfil('recepcao', 'tecnico', 'coordenacao', 'admin'),
+  asyncHandler(async (req, res) => {
+    const param = req.params.id;
+    const id = paraBigInt(Array.isArray(param) ? param[0] : param, 'pacienteId');
+    const input = atualizarPacienteSchema.parse(req.body);
+    const paciente = await atualizarPaciente(id, input, req.profissional!.id);
+    res.json(jsonSafe(paciente));
   })
 );
 

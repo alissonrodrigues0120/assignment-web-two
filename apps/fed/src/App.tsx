@@ -44,6 +44,10 @@ export default function App() {
             element={<AppPrincipal><FichaAdmissao /></AppPrincipal>}
           />
           <Route
+            path="/pacientes/:id/editar"
+            element={<AppPrincipal><FichaAdmissao /></AppPrincipal>}
+          />
+          <Route
             path="/*"
             element={<AppPrincipal><ModuloAtivo /></AppPrincipal>}
           />
