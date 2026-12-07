@@ -1,5 +1,3 @@
-version: '3.9'
-
 # CAPS Quixadá — Ambiente de desenvolvimento
 # Uso: docker compose up
 #
@@ -37,10 +35,11 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://postgres:caps_quixada123@postgres:5432/caps_quixada
-      JWT_SECRET: dev_secret_altere_em_producao
+      JWT_SECRET: ${JWT_SECRET:-dev_secret_altere_em_producao}
       PORT: 3000
       NODE_ENV: development
-      CORS_ORIGIN: http://localhost:5173
+      # Libera o Vite local e o site publicado no Cloudflare Pages.
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,https://caps-quixada.pages.dev,https://assignment-web-two.pages.dev}
     ports:
       - "3000:3000"
     volumes:
@@ -64,6 +63,18 @@ services:
       # Hot-reload: mudanças em src/ e index.html refletem via Vite HMR
       - ./apps/fed/src:/app/src
       - ./apps/fed/index.html:/app/index.html
+    restart: unless-stopped
+
+  # Expõe o BFF na internet com uma URL HTTPS temporária (quick tunnel).
+  # Uso: docker compose --profile tunnel up -d cloudflared
+  # A URL aparece em: docker compose logs -f cloudflared
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: caps_cloudflared
+    profiles: ["tunnel"]
+    depends_on:
+      - bff
+    command: tunnel --no-autoupdate --url http://bff:3000
     restart: unless-stopped
 
 volumes:
