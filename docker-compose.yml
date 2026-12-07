@@ -38,8 +38,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev_secret_altere_em_producao}
       PORT: 3000
       NODE_ENV: development
-      # Libera o Vite local e o site publicado no Cloudflare Pages.
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,https://caps-quixada.pages.dev,https://assignment-web-two.pages.dev}
+      # Libera o Vite local e o frontend publicado no Cloudflare Workers.
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,https://caps-quixada.alissonrodriguesfernandes.workers.dev}
     ports:
       - "3000:3000"
     volumes:

@@ -1,6 +1,6 @@
 # Cloudflare Quick Tunnel para o BFF
 
-O frontend é publicado no Cloudflare Pages, mas o BFF continua rodando localmente. O **quick tunnel** do Cloudflare expõe a API por HTTPS sem conta e sem abrir portas no roteador.
+O frontend é publicado no Cloudflare Workers, mas o BFF continua rodando localmente. O **quick tunnel** do Cloudflare expõe a API por HTTPS sem conta e sem abrir portas no roteador.
 
 > **Importante:** a URL gerada é temporária e muda toda vez que o túnel reinicia. Ela só funciona enquanto este computador e os containers estiverem ligados.
 
@@ -43,22 +43,22 @@ curl https://algo-aleatorio.trycloudflare.com/health
 
 ## 3. Apontar o frontend para a API
 
-No Cloudflare Pages, em **Settings → Environment variables → Production**, atualize `VITE_API_URL` com a URL do túnel e refaça o deploy (**Deployments → Retry deployment**).
+No Worker `caps-quixada`, em **Settings → Variables and Secrets**, atualize `VITE_API_URL` com a URL do túnel e refaça o deploy (`npm run build && npx wrangler deploy` ou pelo Workers Builds).
 
 A URL é embutida no build; não basta recarregar a página.
 
 ## CORS
 
-O `docker-compose.yml` já libera as origens padrão:
+O `docker-compose.yml` já libera a origem do Worker:
 
 ```
-CORS_ORIGIN=http://localhost:5173,https://caps-quixada.pages.dev,https://assignment-web-two.pages.dev
+CORS_ORIGIN=http://localhost:5173,https://caps-quixada.alissonrodriguesfernandes.workers.dev
 ```
 
 Para sobrescrever, edite o `.env` da raiz do projeto (não versionado):
 
 ```env
-CORS_ORIGIN=http://localhost:5173,https://caps-quixada.pages.dev
+CORS_ORIGIN=http://localhost:5173,https://caps-quixada.alissonrodriguesfernandes.workers.dev
 JWT_SECRET=uma-chave-forte-gerada-com-openssl-rand-hex-32
 ```
 
@@ -73,8 +73,8 @@ docker compose up -d --force-recreate bff
 Se o container do túnel reiniciar, a URL muda. Repita:
 
 1. `docker compose logs -f cloudflared` para pegar a nova URL;
-2. atualize `VITE_API_URL` no Cloudflare Pages;
-3. refaça o deploy do frontend.
+2. atualize `VITE_API_URL` no Worker;
+3. rode `cd apps/fed && npm run build && npx wrangler deploy`.
 
 ## Segurança
 
