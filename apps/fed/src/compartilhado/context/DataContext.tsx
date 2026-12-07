@@ -26,7 +26,6 @@ import { normalizar, somarDias } from '../utils/format';
 import type {
   Agendamento,
   ModalState,
-  NovaAvaliacao,
   NovoAgendamento,
   OpcoesAgendamento,
   PerfilId,
@@ -41,8 +40,6 @@ interface DataContextValue {
   hoje: Date;
   usuario: Usuario;
   perfilId: PerfilId;
-  registrarAvaliacao: (pacienteId: string, dados: NovaAvaliacao) => void;
-  registrarEvolucao: (pacienteId: string, texto: string) => void;
   pacientes: PacienteCard[];
   carregandoPacientes: boolean;
   /** Agendamentos de DIAS_ANTES dias atrás até DIAS_DEPOIS dias à frente. */
@@ -241,23 +238,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Substituídas por chamadas à API no Passo 4 (PacienteDetalhe com dados reais).
-  const registrarAvaliacao = useCallback(
-    (_pacienteId: string, _dados: NovaAvaliacao): void => {},
-    []
-  );
-
-  const registrarEvolucao = useCallback(
-    (_pacienteId: string, _texto: string): void => {},
-    []
-  );
-
   const value = useMemo<DataContextValue>(
     () => ({
       hoje: new Date(),
       usuario,
       perfilId,
-      registrarAvaliacao,
-      registrarEvolucao,
       pacientes,
       carregandoPacientes,
       agendamentos,
@@ -274,7 +259,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       iniciarSessao,
       encerrarSessao,
     }),
-    [usuario, perfilId, registrarAvaliacao, registrarEvolucao, pacientes, carregandoPacientes, agendamentos, profissionaisAgenda, tiposAtendimento, carregandoAgenda, erroAgenda, modal, abrirAgendamento, fecharModal, addAgendamento, recarregarPacientes, recarregarAgenda, iniciarSessao, encerrarSessao]
+    [usuario, perfilId, pacientes, carregandoPacientes, agendamentos, profissionaisAgenda, tiposAtendimento, carregandoAgenda, erroAgenda, modal, abrirAgendamento, fecharModal, addAgendamento, recarregarPacientes, recarregarAgenda, iniciarSessao, encerrarSessao]
   );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

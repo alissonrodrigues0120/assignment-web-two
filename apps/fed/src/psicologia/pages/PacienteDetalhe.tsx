@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil } from 'lucide-react';
-import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
+import AvaliacaoEquipe from '../../compartilhado/components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
-import FolhaEvolucao from '../components/FolhaEvolucao';
+import FolhaEvolucao from '../../compartilhado/components/FolhaEvolucao';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';
@@ -109,7 +109,13 @@ export default function PacienteDetalhe() {
         </div>
 
         <div className="stack">
-          <AvaliacaoEquipe paciente={paciente} />
+          <AvaliacaoEquipe
+            paciente={paciente}
+            podeRegistrar
+            onRegistrada={(nova) =>
+              setPaciente((p) => (p ? { ...p, situacoes: [nova, ...p.situacoes] } : p))
+            }
+          />
 
           <section className="card no-print">
             <h2 className="card__title">Medicação</h2>

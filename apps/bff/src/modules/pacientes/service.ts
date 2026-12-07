@@ -638,42 +638,53 @@ export async function registrarEvolucaoClinica(
   const tipo = await prisma.tipoAtendimento.findUnique({ where: { id: input.tipoId } });
   if (!tipo) throw new AppError(404, 'Tipo de atendimento não encontrado');
 
-  if (input.agendamentoId) {
-    const agendamento = await prisma.agendamento.findUnique({
-      where: { id: input.agendamentoId },
+  // Tudo numa transação: a evolução, o agendamento "realizado" e o log
+  // ficam gravados juntos ou nenhum deles.
+  return prisma.$transaction(async (tx) => {
+    if (input.agendamentoId) {
+      const agendamento = await tx.agendamento.findUnique({
+        where: { id: input.agendamentoId },
+      });
+      if (!agendamento) throw new AppError(404, 'Agendamento não encontrado');
+      if (agendamento.pacienteId !== pacienteId) {
+        throw new AppError(400, 'Agendamento não pertence a este paciente');
+      }
+      if (agendamento.profissionalId !== profissionalId) {
+        throw new AppError(403, 'Só o profissional do agendamento pode registrar a evolução dele');
+      }
+      if (agendamento.status !== 'agendado' && agendamento.status !== 'confirmado') {
+        throw new AppError(400, `Agendamento com status "${agendamento.status}" não pode receber evolução`);
+      }
+
+      // Condicional no status: se outra requisição já o marcou, nada é alterado.
+      const marcado = await tx.agendamento.updateMany({
+        where: { id: input.agendamentoId, status: { in: ['agendado', 'confirmado'] } },
+        data: { status: 'realizado' },
+      });
+      if (marcado.count === 0) throw new AppError(409, 'Este agendamento acabou de ser atualizado. Recarregue a página.');
+    }
+
+    const evolucao = await tx.atendimento.create({
+      data: {
+        pacienteId,
+        profissionalId,
+        tipoId: input.tipoId,
+        evolucao: input.evolucao,
+        agendamentoId: input.agendamentoId,
+      },
+      include: {
+        profissional: { select: { id: true, nome: true } },
+        tipo: { select: { id: true, nome: true } },
+        agendamento: { select: { id: true, dataHora: true, status: true } },
+      },
     });
-    if (!agendamento) throw new AppError(404, 'Agendamento não encontrado');
-    if (agendamento.pacienteId !== pacienteId) throw new AppError(400, 'Agendamento não pertence a este paciente');
-    if (agendamento.status === 'realizado') throw new AppError(400, 'Agendamento já realizado');
-  }
 
-  const evolucao = await prisma.atendimento.create({
-    data: {
-      pacienteId,
-      profissionalId,
-      tipoId: input.tipoId,
-      evolucao: input.evolucao,
-      agendamentoId: input.agendamentoId,
-    },
-    include: {
-      profissional: { select: { id: true, nome: true } },
-      tipo: { select: { id: true, nome: true } },
-      agendamento: { select: { id: true, dataHora: true, status: true } },
-    },
-  });
-
-  if (input.agendamentoId) {
-    await prisma.agendamento.update({
-      where: { id: input.agendamentoId },
-      data: { status: 'realizado' },
+    await tx.logAcessoProntuario.create({
+      data: { profissionalId, pacienteId, acao: 'criou' },
     });
-  }
 
-  await prisma.logAcessoProntuario.create({
-    data: { profissionalId, pacienteId, acao: 'criou' },
+    return evolucao;
   });
-
-  return evolucao;
 }
 
 export async function listarEvolucoesClinicas(

@@ -135,10 +135,13 @@ export interface PacienteDetalhe {
     comorbidades?: string | null;
     origem: { nome: string };
   }>;
+  /** As 5 avaliações mais recentes, da mais nova para a mais antiga. */
   situacoes: Array<{
+    id?: string;
     estado: string;
     dataAvaliacao: string;
     justificativa?: string | null;
+    retornoSugeridoEm?: string | null;
   }>;
   pts: Array<{
     objetivos?: string | null;
@@ -389,4 +392,63 @@ export async function atualizarStatusAgendamento(id: string, status: StatusAgend
     body: JSON.stringify({ status }),
   });
   return paraAgendamento(r);
+}
+
+// ---------- Evoluções clínicas (folha de evolução) ----------
+// Não há edição nem exclusão: uma evolução salva é permanente (prontuário).
+
+export interface EvolucaoClinica {
+  id: string;
+  dataHora: string;
+  evolucao: string;
+  profissional: { id: string; nome: string };
+  tipo: { id: number; nome: string };
+  agendamento: { id: string; dataHora: string; status: StatusAgendamento } | null;
+}
+
+export interface NovaEvolucao {
+  tipoId: number;
+  evolucao: string;
+  /** Vincula ao agendamento atendido; a API o marca como "realizado". */
+  agendamentoId?: string;
+}
+
+export function listarEvolucoes(pacienteId: string, filtros: { take?: number; skip?: number } = {}) {
+  return req<{ evolucoes: EvolucaoClinica[]; total: number }>(
+    `/pacientes/${pacienteId}/evolucoes${query({ take: filtros.take ?? 100, skip: filtros.skip })}`
+  );
+}
+
+export function registrarEvolucao(pacienteId: string, dados: NovaEvolucao) {
+  return req<EvolucaoClinica>(`/pacientes/${pacienteId}/evolucoes`, {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+}
+
+// ---------- Avaliação da equipe (situação do paciente) ----------
+
+export type EstadoPaciente = 'estavel' | 'atencao' | 'crise';
+
+export interface NovaAvaliacao {
+  estado: EstadoPaciente;
+  justificativa?: string;
+  /** AAAA-MM-DD */
+  retornoSugeridoEm?: string;
+}
+
+export interface AvaliacaoRegistrada {
+  id: string;
+  estado: EstadoPaciente;
+  dataAvaliacao: string;
+  justificativa: string | null;
+  retornoSugeridoEm: string | null;
+  profissional: { id: string; nome: string };
+}
+
+export function registrarAvaliacao(pacienteId: string, dados: NovaAvaliacao) {
+  return req<AvaliacaoRegistrada>(`/pacientes/${pacienteId}/avaliacoes`, {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
 }

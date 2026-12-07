@@ -287,6 +287,22 @@ A escala só é criada para quem ainda não tem nenhuma, então rodar o seed de 
 
 ---
 
+## 9.3. Folha de evolução: regras do registro (07/12/2026)
+
+`registrarEvolucaoClinica` (`src/modules/pacientes/service.ts`) — `POST /pacientes/:id/evolucoes`:
+
+- Tudo roda numa **transação**: a evolução (`atendimento`), o agendamento marcado como `realizado` e o log de acesso são gravados juntos ou nenhum.
+- Vincular a um agendamento (`agendamentoId`) agora exige:
+  - que ele seja do mesmo paciente (400);
+  - que seja **do profissional logado** (403);
+  - status `agendado` ou `confirmado` (400 para `realizado`, `faltou`, `cancelado`, `remarcado`).
+- A troca para `realizado` é condicional ao status; se outra requisição já o alterou, responde 409.
+- Continua sem rota de edição/exclusão: evolução salva é permanente (prontuário).
+
+No FED, a folha virou um componente único (`compartilhado/components/FolhaEvolucao.tsx`) que registra pela API e mostra o histórico.
+
+---
+
 ## 10. Próximos passos sugeridos (funcionalidades)
 
 1. Módulo de agenda (`Agendamento` + `DisponibilidadeProfissional`) com checagem de sobreposição usando `tipoAtendimento.duracaoMin`.
