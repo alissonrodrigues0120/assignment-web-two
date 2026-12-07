@@ -42,10 +42,14 @@ function AppPrincipal({ children }: { children: ReactNode }) {
   return <Layout>{children}</Layout>;
 }
 
+// BASE_URL é "/" no dev e "/<repo>/" no GitHub Pages. O React Router espera
+// o basename sem a barra final.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+
 export default function App() {
   return (
     <DataProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={basename}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route
