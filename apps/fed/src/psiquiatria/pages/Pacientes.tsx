@@ -15,7 +15,6 @@ const CHIPS: { id: FiltroSituacao; rotulo: string }[] = [
   { id: 'crise', rotulo: 'Em crise' },
   { id: 'atencao', rotulo: 'Atenção' },
   { id: 'estavel', rotulo: 'Estável' },
-  { id: 'alta', rotulo: 'Alta' },
 ];
 
 function calcularIdade(dataNascimento?: string | null): string {
@@ -37,7 +36,6 @@ export default function Pacientes() {
       crise: 0,
       atencao: 0,
       estavel: 0,
-      alta: 0,
     };
     pacientes.forEach((p) => {
       const sit = p.situacao as Situacao | null;

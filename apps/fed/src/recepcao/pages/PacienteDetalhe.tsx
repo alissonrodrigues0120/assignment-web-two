@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CalendarPlus, Pencil } from 'lucide-react';
-import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
+import AvaliacaoEquipe from '../../compartilhado/components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
@@ -142,7 +142,7 @@ export default function PacienteDetalhe() {
         </div>
 
         <div className="stack">
-          <AvaliacaoEquipe paciente={paciente} />
+          <AvaliacaoEquipe paciente={paciente} podeRegistrar={false} />
 
           <section className="card no-print">
             <h2 className="card__title">Medicação</h2>

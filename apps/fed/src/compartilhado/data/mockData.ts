@@ -21,7 +21,6 @@ export const SITUACOES: Record<Situacao, string> = {
   crise: 'Em crise',
   atencao: 'Atenção',
   estavel: 'Estável',
-  alta: 'Alta',
 };
 
 export const CAF_LABEL: Record<CafStatus, string> = {

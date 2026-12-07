@@ -2,7 +2,7 @@
 
 export type PerfilId = 'recepcao' | 'psicologia' | 'psiquiatria';
 
-export type Situacao = 'crise' | 'atencao' | 'estavel' | 'alta';
+export type Situacao = 'crise' | 'atencao' | 'estavel';
 export type CafStatus = 'nao_retirado' | 'falta' | 'retirado';
 // Mesmos valores do enum StatusAgendamento do banco; o rótulo de tela vem de rotuloStatus().
 export type StatusAgendamento =
@@ -131,11 +131,6 @@ export interface NovoPaciente {
   telefone: string;
   comoChegou: Origem;
   situacao: Situacao;
-}
-
-export interface NovaAvaliacao {
-  situacao: Situacao;
-  texto: string;
 }
 
 export interface OpcoesAgendamento {

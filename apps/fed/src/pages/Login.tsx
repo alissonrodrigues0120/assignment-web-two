@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ApiError, login } from '../lib/api';
 import { useData } from '../compartilhado/context/DataContext';
 
@@ -89,13 +89,6 @@ export default function Login() {
             className="mt-6 w-full rounded-lg bg-[#124d42] py-2.5 text-sm font-medium text-white hover:bg-[#0e3d34] disabled:opacity-60">
             {carregando ? 'Entrando…' : 'Entrar no sistema'}
           </button>
-
-          <p className="mt-5 text-center text-sm text-[#3f6358]">
-            Primeira vez aqui?{' '}
-            <Link to="/cadastro" className="font-medium text-[#124d42] underline underline-offset-2">
-              Cadastre-se
-            </Link>
-          </p>
         </form>
       </section>
     </main>

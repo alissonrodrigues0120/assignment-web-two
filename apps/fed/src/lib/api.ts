@@ -135,10 +135,13 @@ export interface PacienteDetalhe {
     comorbidades?: string | null;
     origem: { nome: string };
   }>;
+  /** As 5 avaliações mais recentes, da mais nova para a mais antiga. */
   situacoes: Array<{
+    id?: string;
     estado: string;
     dataAvaliacao: string;
     justificativa?: string | null;
+    retornoSugeridoEm?: string | null;
   }>;
   pts: Array<{
     objetivos?: string | null;
@@ -418,6 +421,33 @@ export function listarEvolucoes(pacienteId: string, filtros: { take?: number; sk
 
 export function registrarEvolucao(pacienteId: string, dados: NovaEvolucao) {
   return req<EvolucaoClinica>(`/pacientes/${pacienteId}/evolucoes`, {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+}
+
+// ---------- Avaliação da equipe (situação do paciente) ----------
+
+export type EstadoPaciente = 'estavel' | 'atencao' | 'crise';
+
+export interface NovaAvaliacao {
+  estado: EstadoPaciente;
+  justificativa?: string;
+  /** AAAA-MM-DD */
+  retornoSugeridoEm?: string;
+}
+
+export interface AvaliacaoRegistrada {
+  id: string;
+  estado: EstadoPaciente;
+  dataAvaliacao: string;
+  justificativa: string | null;
+  retornoSugeridoEm: string | null;
+  profissional: { id: string; nome: string };
+}
+
+export function registrarAvaliacao(pacienteId: string, dados: NovaAvaliacao) {
+  return req<AvaliacaoRegistrada>(`/pacientes/${pacienteId}/avaliacoes`, {
     method: 'POST',
     body: JSON.stringify(dados),
   });
