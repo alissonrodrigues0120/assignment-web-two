@@ -25,7 +25,7 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/fed/package-lock.json
 
@@ -33,6 +33,14 @@ jobs:
         if: vars.VITE_API_URL == ''
         run: |
           echo "::error::Configure a Repository Variable VITE_API_URL (Settings > Secrets and variables > Actions > Variables)."
+          exit 1
+
+      - name: Validar CLOUDFLARE_API_TOKEN
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: |
+          echo "::error::Configure o Secret CLOUDFLARE_API_TOKEN (Settings > Secrets and variables > Actions > Secrets)."
           exit 1
 
       - name: Verificar se a API está no ar
@@ -52,4 +60,5 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: apps/fed
+          wranglerVersion: "4.171.1"
           command: deploy
