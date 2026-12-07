@@ -38,9 +38,14 @@ export default function Sidebar() {
   const navigate = useNavigate();
 
   const esconderAgenda = PERFIS_SEM_AGENDA.has(perfilId);
+  const ehAdmin = usuario.perfilAcesso === 'admin';
   const itensVisiveis = [
-    ...ITENS.filter((item) => !(esconderAgenda && item.to === '/agenda')),
-    ...(usuario.perfilAcesso === 'admin' ? [ITEM_ADMIN] : []),
+    ...ITENS.filter((item) => {
+      if (esconderAgenda && item.to === '/agenda') return false;
+      if (ehAdmin && item.to === '/') return false; // admin não tem Painel
+      return true;
+    }),
+    ...(ehAdmin ? [ITEM_ADMIN] : []),
   ];
 
   const sair = () => {
