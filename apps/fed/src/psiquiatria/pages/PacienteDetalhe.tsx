@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import AvaliacaoEquipe from '../components/AvaliacaoEquipe';
 import Badge from '../../compartilhado/components/Badge';
-import FolhaEvolucao from '../components/FolhaEvolucao';
+import FolhaEvolucao from '../../compartilhado/components/FolhaEvolucao';
 import PageHeader from '../../compartilhado/components/PageHeader';
 import { SITUACOES } from '../../compartilhado/data/mockData';
 import { buscarPaciente, type PacienteDetalhe } from '../../lib/api';

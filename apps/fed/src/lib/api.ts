@@ -390,3 +390,35 @@ export async function atualizarStatusAgendamento(id: string, status: StatusAgend
   });
   return paraAgendamento(r);
 }
+
+// ---------- Evoluções clínicas (folha de evolução) ----------
+// Não há edição nem exclusão: uma evolução salva é permanente (prontuário).
+
+export interface EvolucaoClinica {
+  id: string;
+  dataHora: string;
+  evolucao: string;
+  profissional: { id: string; nome: string };
+  tipo: { id: number; nome: string };
+  agendamento: { id: string; dataHora: string; status: StatusAgendamento } | null;
+}
+
+export interface NovaEvolucao {
+  tipoId: number;
+  evolucao: string;
+  /** Vincula ao agendamento atendido; a API o marca como "realizado". */
+  agendamentoId?: string;
+}
+
+export function listarEvolucoes(pacienteId: string, filtros: { take?: number; skip?: number } = {}) {
+  return req<{ evolucoes: EvolucaoClinica[]; total: number }>(
+    `/pacientes/${pacienteId}/evolucoes${query({ take: filtros.take ?? 100, skip: filtros.skip })}`
+  );
+}
+
+export function registrarEvolucao(pacienteId: string, dados: NovaEvolucao) {
+  return req<EvolucaoClinica>(`/pacientes/${pacienteId}/evolucoes`, {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+}
